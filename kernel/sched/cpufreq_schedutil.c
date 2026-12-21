@@ -179,7 +179,7 @@ static void sugov_update_commit(struct sugov_policy *sg_policy, u64 time,
 		int index;
 
 		index = cpufreq_frequency_table_target(policy, policy->cur - 1,
-						       CPUFREQ_RELATION_L);
+						       CPUFREQ_RELATION_H);
 		if (index >= 0) {
 			unsigned int step_freq = policy->freq_table[index].frequency;
 
