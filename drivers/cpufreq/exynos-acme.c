@@ -783,139 +783,152 @@ static void print_domain_info(struct exynos_cpufreq_domain *domain)
 static __init void set_policy(struct exynos_cpufreq_domain *domain)
 {
 	struct cpufreq_policy *policy;
-	int max;
+	unsigned int max;
 
 	if (of_property_read_u32(domain->dn, "policy-max", &max))
 		return;
 
+	/* A Device Tree policy cap must never exceed the accepted CAL table. */
+	max = min(max, domain->max_freq);
+	if (max < domain->min_freq) {
+		pr_warn("CPUFREQ domain%d: policy-max below the lowest valid OPP; clamping to %u kHz\n",
+			domain->id, domain->min_freq);
+		max = domain->min_freq;
+	}
+
 	policy = cpufreq_cpu_get_raw(cpumask_first(&domain->cpus));
 	if (policy)
-		policy->max = min_t(unsigned int, max, domain->max_freq);
+		policy->max = max;
 }
+
 
 static __init void init_sysfs(void) { }
 
 static __init int init_table(struct exynos_cpufreq_domain *domain)
 {
 	unsigned int index;
-	unsigned int effective_min_freq = 0;
-	unsigned int effective_max_freq = 0;
+	unsigned int actual_min_freq = ~0U;
+	unsigned int actual_max_freq = 0;
+	unsigned int valid_levels = 0;
 	unsigned long *table;
 	unsigned int *volt_table;
-	int *level_en_table;
-	int level_en_count;
 	struct exynos_cpufreq_dm *dm;
 	struct exynos_ufc *ufc;
-	struct device *dev;
+	int rate_count, volt_count;
 	int ret = 0;
 
+	if (!domain->table_size)
+		return -EINVAL;
+
 	/*
-	 * Initialize frequency and voltage table of domain.
-	 * Allocate temporary table to get DVFS table from CAL.
-	 * Deliver this table to CAL API, then CAL fills the information.
+	 * Fetch matching CAL frequency and ASV voltage arrays. Reject a partial
+	 * or mismatched table instead of registering OPPs with guessed voltages.
 	 */
 	table = kzalloc(sizeof(unsigned long) * domain->table_size, GFP_KERNEL);
 	if (!table)
 		return -ENOMEM;
 
-	level_en_table = kzalloc(sizeof(int) * domain->table_size, GFP_KERNEL);
-	if (!level_en_table) {
+	volt_table = kzalloc(sizeof(unsigned int) * domain->table_size, GFP_KERNEL);
+	if (!volt_table) {
 		ret = -ENOMEM;
 		goto free_table;
 	}
 
-	volt_table = kzalloc(sizeof(unsigned int) * domain->table_size, GFP_KERNEL);
-	if (!volt_table) {
-		ret = -ENOMEM;
-		goto free_level_en_table;
+	rate_count = cal_dfs_get_rate_table(domain->cal_id, table);
+	if (rate_count < 0 || (unsigned int)rate_count != domain->table_size) {
+		pr_err("CPUFREQ domain%d: invalid CAL rate table (%d/%u)\n",
+			domain->id, rate_count, domain->table_size);
+		ret = -EINVAL;
+		goto free_volt_table;
 	}
 
-	cal_dfs_get_rate_table(domain->cal_id, table);
-	cal_dfs_get_asv_table(domain->cal_id, volt_table);
-
-	level_en_count = cal_dfs_get_rate_enable_table(domain->cal_id, level_en_table);
-	if (level_en_count != domain->table_size) {
-		pr_warn("CPUFREQ domain%d: ECT enabled OPP table unavailable (%d/%u); retaining CAL rows\n",
-			domain->id, level_en_count, domain->table_size);
-		for (index = 0; index < domain->table_size; index++)
-			level_en_table[index] = 1;
+	volt_count = cal_dfs_get_asv_table(domain->cal_id, volt_table);
+	if (volt_count < 0 || (unsigned int)volt_count != domain->table_size) {
+		pr_err("CPUFREQ domain%d: invalid ASV voltage table (%d/%u)\n",
+			domain->id, volt_count, domain->table_size);
+		ret = -EINVAL;
+		goto free_volt_table;
 	}
 
 	for (index = 0; index < domain->table_size; index++) {
+		unsigned int frequency = (unsigned int)table[index];
+		unsigned int voltage = volt_table[index];
+
 		domain->freq_table[index].driver_data = index;
+		domain->freq_table[index].frequency = CPUFREQ_ENTRY_INVALID;
 
-		if (!level_en_table[index])
-			domain->freq_table[index].frequency = CPUFREQ_ENTRY_INVALID;
-		else if (table[index] > domain->max_freq)
-			domain->freq_table[index].frequency = CPUFREQ_ENTRY_INVALID;
-		else if (table[index] < domain->min_freq)
-			domain->freq_table[index].frequency = CPUFREQ_ENTRY_INVALID;
-		else {
+		/*
+		 * Only expose real CAL OPPs with a paired ASV voltage and within
+		 * the requested/ECT/Device Tree operating window.
+		 */
+		if (!frequency || !voltage ||
+		    frequency > domain->max_freq ||
+		    frequency < domain->min_freq)
+			goto init_constraints;
+
+		domain->freq_table[index].frequency = frequency;
+		valid_levels++;
+		actual_min_freq = min(actual_min_freq, frequency);
+		actual_max_freq = max(actual_max_freq, frequency);
+
+		{
 			struct cpumask mask;
-			domain->freq_table[index].frequency = table[index];
+			struct device *dev;
+			int opp_ret;
 
-			if (!effective_min_freq || table[index] < effective_min_freq)
-				effective_min_freq = table[index];
-			if (table[index] > effective_max_freq)
-				effective_max_freq = table[index];
-
-			/* Add OPP table to first cpu of domain */
-			dev = get_cpu_device(cpumask_first(&domain->cpus));
-			if (!dev)
-				continue;
 			cpumask_and(&mask, &domain->cpus, cpu_online_mask);
-			dev_pm_opp_add(get_cpu_device(cpumask_first(&mask)),
-						   table[index] * 1000, volt_table[index]);
+			dev = cpumask_empty(&mask) ? NULL :
+				get_cpu_device(cpumask_first(&mask));
+			if (dev) {
+				opp_ret = dev_pm_opp_add(dev,
+						(unsigned long)frequency * 1000,
+						voltage);
+				if (opp_ret && opp_ret != -EEXIST)
+					pr_warn("CPUFREQ domain%d: failed to register OPP %u kHz (%d)\n",
+						domain->id, frequency, opp_ret);
+			} else {
+				pr_warn("CPUFREQ domain%d: no online CPU for OPP registration\n",
+					domain->id);
+			}
 		}
 
+	init_constraints:
 		/* Initialize table of DVFS manager constraint */
 		list_for_each_entry(dm, &domain->dm_list, list)
-		dm->c.freq_table[index].master_freq = table[index];
+			dm->c.freq_table[index].master_freq = table[index];
 
 		/* Initialize table of UFC */
 		list_for_each_entry(ufc, &domain->ufc_list, list)
-		ufc->info.freq_table[index].master_freq =
-		domain->freq_table[index].frequency;
-
+			ufc->info.freq_table[index].master_freq =
+				domain->freq_table[index].frequency;
 	}
+
 	domain->freq_table[index].driver_data = index;
 	domain->freq_table[index].frequency = CPUFREQ_TABLE_END;
 
-	/*
-	 * The requested minimum can fall between hardware OPPs. Publish the
-	 * exact range that survived CAL enable flags and min/max filtering so
-	 * cpufreq and PM QoS never advertise an unsupported boundary.
-	 */
-	if (!effective_min_freq || !effective_max_freq) {
-		pr_err("CPUFREQ domain%d: no usable OPP in requested range (%u-%u kHz)\n",
+	if (!valid_levels) {
+		pr_err("CPUFREQ domain%d: no enabled CAL OPP fits requested range %u-%u kHz\n",
 			domain->id, domain->min_freq, domain->max_freq);
-		ret = -EINVAL;
-		goto free_opp_tables;
+		ret = -ERANGE;
+		goto free_volt_table;
 	}
 
-	if (domain->min_freq != effective_min_freq ||
-	    domain->max_freq != effective_max_freq)
-		pr_info("CPUFREQ domain%d: effective OPP range max %u kHz, min %u kHz\\n",
-			domain->id, effective_max_freq, effective_min_freq);
+	/* Align policy limits to real, accepted OPPs rather than arbitrary values. */
+	domain->min_freq = actual_min_freq;
+	domain->max_freq = actual_max_freq;
+	domain->min_usable_freq = actual_min_freq;
+	domain->max_usable_freq = actual_max_freq;
+	pr_info("CPUFREQ domain%d: accepted %u OPPs, usable range %u-%u kHz\n",
+		domain->id, valid_levels, actual_min_freq, actual_max_freq);
 
-	domain->min_freq = effective_min_freq;
-	domain->max_freq = effective_max_freq;
-	domain->min_usable_freq = effective_min_freq;
-	domain->max_usable_freq = effective_max_freq;
-
-	free_opp_tables:
+free_volt_table:
 	kfree(volt_table);
-	kfree(level_en_table);
-
-	free_table:
+free_table:
 	kfree(table);
 
 	return ret;
-
-	free_level_en_table:
-	kfree(level_en_table);
-	goto free_table;
 }
+
 
 static __init void set_boot_qos(struct exynos_cpufreq_domain *domain)
 {
@@ -1263,63 +1276,60 @@ static __init int init_domain(struct exynos_cpufreq_domain *domain,
 
 	mutex_init(&domain->lock);
 
-	/* Initialize frequency scaling */
+	/* Initialize frequency scaling from the silicon-specific CAL/ECT data. */
 	domain->max_freq = cal_dfs_get_max_freq(domain->cal_id);
 	domain->min_freq = cal_dfs_get_min_freq(domain->cal_id);
 
 	/*
-	 * If max-freq property exists in device tree, max frequency is
-	 * selected to smaller one between the value defined in device
-	 * tree and CAL. In case of min-freq, min frequency is selected
-	 * to bigger one.
+	 * Treat every Device Tree/boot value as a constraint, never as a
+	 * replacement for the silicon-supported CAL range.
 	 */
 	#ifndef CONFIG_EXYNOS_HOTPLUG_GOVERNOR
 	if (!of_property_read_u32(dn, "max-freq", &val))
 		domain->max_freq = min(domain->max_freq, val);
 	#endif
+	if (!of_property_read_u32(dn, "policy-max", &val))
+		domain->max_freq = min(domain->max_freq, val);
 	if (!of_property_read_u32(dn, "min-freq", &val))
 		domain->min_freq = max(domain->min_freq, val);
-	#ifdef CONFIG_SEC_PM
-	if (!of_property_read_u32(dn, "max-freq", &val))
-		domain->max_usable_freq = min(domain->max_freq, val);
-	#endif
 
 	if (domain->id == 0) {
 		unsigned int cal_min_freq = cal_dfs_get_min_freq(domain->cal_id);
 
-		domain->max_usable_freq = min_t(unsigned long, domain->max_freq,
-						arg_cpu_max_c1);
-		domain->max_freq = domain->max_usable_freq;
+		domain->max_freq = min(domain->max_freq,
+				       (unsigned int)arg_cpu_max_c1);
 		domain->min_usable_freq = max_t(unsigned int, domain->min_freq,
-			max_t(unsigned int, (unsigned int)arg_cpu_min_c1,
-			      cal_min_freq));
+						(unsigned int)arg_cpu_min_c1);
+		domain->min_usable_freq = max(domain->min_usable_freq,
+					      cal_min_freq);
 		domain->min_freq = domain->min_usable_freq;
-		if (domain->min_freq > domain->max_freq) {
-			pr_err("CPUFREQ LITTLE: effective min %u kHz exceeds max %u kHz\n",
-			       domain->min_freq, domain->max_freq);
-			return -ERANGE;
-		}
-		pr_info("CPUFREQ LITTLE: requested min %lu kHz, CAL floor %u kHz, effective min %u kHz, requested max %lu kHz, effective max %u kHz\n",
-			arg_cpu_min_c1, cal_min_freq, domain->min_freq,
-			arg_cpu_max_c1, domain->max_freq);
+		domain->max_usable_freq = domain->max_freq;
+		pr_info("CPUFREQ LITTLE: requested range %lu-%lu kHz, CAL range %u-%u kHz, constrained range %u-%u kHz\n",
+			arg_cpu_min_c1, arg_cpu_max_c1, cal_min_freq,
+			cal_dfs_get_max_freq(domain->cal_id),
+			domain->min_freq, domain->max_freq);
 	} else if (domain->id == 1) {
 		unsigned int cal_min_freq = cal_dfs_get_min_freq(domain->cal_id);
 
-		domain->max_usable_freq = min_t(unsigned long, domain->max_freq,
-						arg_cpu_max_c2);
-		domain->max_freq = domain->max_usable_freq;
+		domain->max_freq = min(domain->max_freq,
+				       (unsigned int)arg_cpu_max_c2);
 		domain->min_usable_freq = max_t(unsigned int, domain->min_freq,
-			max_t(unsigned int, (unsigned int)arg_cpu_min_c2,
-			      cal_min_freq));
+						(unsigned int)arg_cpu_min_c2);
+		domain->min_usable_freq = max(domain->min_usable_freq,
+					      cal_min_freq);
 		domain->min_freq = domain->min_usable_freq;
-		if (domain->min_freq > domain->max_freq) {
-			pr_err("CPUFREQ BIG: effective min %u kHz exceeds max %u kHz\n",
-			       domain->min_freq, domain->max_freq);
-			return -ERANGE;
-		}
-		pr_info("CPUFREQ BIG: requested min %lu kHz, CAL floor %u kHz, effective min %u kHz, requested max %lu kHz, effective max %u kHz\n",
-			arg_cpu_min_c2, cal_min_freq, domain->min_freq,
-			arg_cpu_max_c2, domain->max_freq);
+		domain->max_usable_freq = domain->max_freq;
+		pr_info("CPUFREQ BIG: requested range %lu-%lu kHz, CAL range %u-%u kHz, constrained range %u-%u kHz\n",
+			arg_cpu_min_c2, arg_cpu_max_c2, cal_min_freq,
+			cal_dfs_get_max_freq(domain->cal_id),
+			domain->min_freq, domain->max_freq);
+	}
+
+	if (!domain->min_freq || !domain->max_freq ||
+	    domain->min_freq > domain->max_freq) {
+		pr_err("CPUFREQ domain%d: invalid constrained range %u-%u kHz\n",
+			domain->id, domain->min_freq, domain->max_freq);
+		return -ERANGE;
 	}
 
 	domain->boot_freq = cal_dfs_get_boot_freq(domain->cal_id);
