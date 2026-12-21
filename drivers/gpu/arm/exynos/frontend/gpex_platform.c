@@ -90,7 +90,13 @@ int gpex_platform_init(struct device **dev)
 	gpex_qos_init();
 
 	gpex_ifpo_init();
-	gpex_dvfs_init(dev);
+	ret = gpex_dvfs_init(dev);
+	if (ret) {
+		dev_err(*dev, "Failed to initialize GPU DVFS OPP table: %d\n", ret);
+		gpex_clock_term();
+		gpexbe_clock_term();
+		return ret;
+	}
 	gpexbe_smc_init();
 	gpex_cmar_sched_init();
 	gpex_tsg_init(dev);
