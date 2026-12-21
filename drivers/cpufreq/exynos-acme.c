@@ -887,7 +887,7 @@ static __init int init_table(struct exynos_cpufreq_domain *domain)
 	 * cpufreq and PM QoS never advertise an unsupported boundary.
 	 */
 	if (!effective_min_freq || !effective_max_freq) {
-		pr_err("CPUFREQ domain%d: no usable OPP in requested range (%u-%u kHz)\\n",
+		pr_err("CPUFREQ domain%d: no usable OPP in requested range (%u-%u kHz)\n",
 			domain->id, domain->min_freq, domain->max_freq);
 		ret = -EINVAL;
 		goto free_opp_tables;
