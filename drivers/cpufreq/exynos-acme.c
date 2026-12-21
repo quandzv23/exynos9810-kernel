@@ -946,27 +946,6 @@ free_table:
 	return ret;
 }
 
-static __init void set_boot_qos(struct exynos_cpufreq_domain *domain)
-{
-	unsigned int boot_qos, val;
-	struct device_node *dn = domain->dn;
-
-	/*
-	 * Basically booting pm_qos is set to max frequency of domain.
-	 * But if pm_qos-booting exists in device tree,
-	 * booting pm_qos is selected to smaller one
-	 * between max frequency of domain and the value defined in device tree.
-	 */
-	boot_qos = domain->max_freq;
-	if (!of_property_read_u32(dn, "pm_qos-booting", &val))
-		boot_qos = min(boot_qos, val);
-
-	pm_qos_update_request_timeout(&domain->min_qos_req,
-								  boot_qos, 40 * USEC_PER_SEC);
-	pm_qos_update_request_timeout(&domain->max_qos_req,
-								  boot_qos, 40 * USEC_PER_SEC);
-
-}
 
 static __init int init_pm_qos(struct exynos_cpufreq_domain *domain,
 							  struct device_node *dn)
@@ -1549,7 +1528,6 @@ static int __init exynos_cpufreq_init(void)
 		enable_domain(domain);
 		exynos_cpufreq_cooling_register(domain->dn, &domain->cpus);
 
-		set_boot_qos(domain);
 	}
 
 	pr_info("Initialized Exynos cpufreq driver\n");
