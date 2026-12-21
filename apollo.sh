@@ -571,13 +571,13 @@ export -n "CONFIG_MACH_EXYNOS9810_CROWNLTE_KOR"
 BUILD_DEBUG(){
 echo "----------------------------------------------"
 echo " DEBUG : Debug build initiated "
-CR_TARGET=5
+CR_TARGET=6
 CR_COMPILER=3
 CR_SELINUX=0
 CR_KSU="y"
 CR_CLEAN="n"
 echo " DEBUG : Set Build options "
-echo " DEBUG : Variant  : $CR_VARIANT_N960F"
+echo " DEBUG : Variant  : $CR_VARIANT_N960N"
 echo " DEBUG : Compiler : Clang 18"
 echo " DEBUG : Selinux  : $CR_SELINUX Enforcing"
 echo " DEBUG : Clean    : $CR_CLEAN"
