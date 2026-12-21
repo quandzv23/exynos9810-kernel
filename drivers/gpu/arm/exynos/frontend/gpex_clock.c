@@ -84,6 +84,7 @@ static int gpex_clock_update_config_data_from_dt(void)
 	dt_clock_item *dt_clock_table;
 	int asv_lv_num;
 	int i, j;
+	int valid_count = 0;
 	int dt_min_clock;
 	int requested_min_clock;
 	int cal_min_clock;
@@ -170,7 +171,11 @@ static int gpex_clock_update_config_data_from_dt(void)
 		}
 	}
 
-	/* Use only OPPs present in both the CAL/ASV data and the Device Tree. */
+	/*
+	 * Compact the accepted OPPs in descending order. The DVFS governor
+	 * indexes this table directly, so disabled or unmatched rows must not
+	 * remain as holes between the minimum and maximum indices.
+	 */
 	for (j = 0; j < clk_info.table_size; j++) {
 		int clock = clk_info.table[j].clock;
 
@@ -181,6 +186,10 @@ static int gpex_clock_update_config_data_from_dt(void)
 			actual_min_clock = clock;
 		if (clock > actual_max_clock)
 			actual_max_clock = clock;
+
+		if (valid_count != j)
+			clk_info.table[valid_count] = clk_info.table[j];
+		valid_count++;
 	}
 
 	if (!actual_min_clock || !actual_max_clock) {
@@ -203,6 +212,8 @@ static int gpex_clock_update_config_data_from_dt(void)
 
 	clk_info.gpu_min_clock = actual_min_clock;
 	clk_info.gpu_max_clock = actual_max_clock;
+	clk_info.gpu_max_clock_limit = actual_max_clock;
+	clk_info.table_size = valid_count;
 	GPU_LOG(MALI_EXYNOS_INFO,
 		"GPU OPP table: requested min %d kHz, CAL floor %d kHz, accepted range %d-%d kHz\n",
 		dt_min_clock, cal_min_clock, actual_max_clock, actual_min_clock);
