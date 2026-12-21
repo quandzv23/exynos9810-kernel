@@ -18,6 +18,7 @@
  * http://www.gnu.org/licenses/gpl-2.0.html.
  */
 
+#include <linux/errno.h>
 #include <linux/slab.h>
 
 #include <gpex_clock.h>
