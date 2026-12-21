@@ -60,6 +60,7 @@ jobs:
           ! grep -Fq 'obj-$(CONFIG_ARCH_EXYNOS)' drivers/input/Makefile
           grep -Fq 'ECT/CAL floor' drivers/soc/samsung/cal-if/vclk.c
           grep -Fq 'Descend through one driver-supported OPP at a time' kernel/sched/cpufreq_schedutil.c
+          grep -Fq 'CPUFREQ_RELATION_H);' kernel/sched/cpufreq_schedutil.c
           grep -Fq 'gpexbe_clock_get_min_freq' drivers/gpu/arm/exynos/backend/gpexbe_clock.c
           grep -Fq 'SELINUX_MODE: "2"' .github/workflows/build-note9-n960n.yml
           bash -n apollo.sh
