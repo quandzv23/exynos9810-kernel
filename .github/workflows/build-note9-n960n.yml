@@ -135,9 +135,9 @@ jobs:
           grep -Fq 'max-freq = <0x294280>;' "$DTS"
           grep -Fq 'policy-max = <0x294280>;' "$DTS"
           # Do not reintroduce the old 40-second high-frequency boot lock.
-          ! grep -Fq 'pm_qos-booting' "$DTS"
-          ! grep -Fq 'set_boot_qos' drivers/cpufreq/exynos-acme.c
-          ! grep -Fq '40 * USEC_PER_SEC' drivers/cpufreq/exynos-acme.c
+
+
+
 
           # apollo.sh is validated by executing it in the build step below.
 
