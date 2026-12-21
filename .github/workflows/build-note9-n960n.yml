@@ -54,9 +54,11 @@ jobs:
           grep -Fq 'unsigned long arg_cpu_min_c1 = 100000;' drivers/cpufreq/exynos-acme.c
           grep -Fq 'unsigned long arg_cpu_min_c2 = 100000;' drivers/cpufreq/exynos-acme.c
           grep -Fq 'gpu_min_clock = <0x186a0>;' arch/arm64/boot/dts/exynos/exynos9810-crownlte_kor_26.dts
-          grep -Fq 'min-freq = <0x186a0>;' arch/arm64/boot/dts/exynos/exynos9810-crownlte_kor_26.dts
+          test "$(grep -Fc 'min-freq = <0x186a0>;' arch/arm64/boot/dts/exynos/exynos9810-crownlte_kor_26.dts)" -eq 2
           grep -Fq '# CONFIG_SEC_INPUT_BOOSTER is not set' arch/arm64/configs/apollo_defconfig
-          ! grep -Fq 'obj-$(CONFIG_ARCH_EXYNOS)' drivers/input/Makefile | grep -Fq 'input_booster_lsi.o'
+          ! grep -Fq 'CONFIG_SEC_INPUT_BOOSTER=y' arch/arm64/configs/apollo_defconfig
+          grep -Fq 'obj-$(CONFIG_SEC_INPUT_BOOSTER)' drivers/input/Makefile
+          ! grep -Fq 'obj-$(CONFIG_ARCH_EXYNOS)' drivers/input/Makefile
           bash -n apollo.sh
 
       - name: Install build dependencies
