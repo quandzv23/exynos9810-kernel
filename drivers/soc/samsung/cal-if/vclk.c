@@ -353,6 +353,47 @@ int vclk_get_rate_table(unsigned int id, unsigned long *table)
 	return nums;
 }
 
+int vclk_get_rate_enable_table(unsigned int id, int *table)
+{
+	struct vclk *vclk;
+	struct ect_dvfs_domain *dvfs_domain;
+	void *dvfs_block;
+	int i;
+	int enabled_count = 0;
+
+	if (!table)
+		return -EINVAL;
+
+	vclk = cmucal_get_node(id);
+	if (!vclk || !IS_VCLK(vclk->id) || !vclk->lut)
+		return -EVCLKINVAL;
+
+	dvfs_block = ect_get_block("DVFS");
+	if (!dvfs_block)
+		return -EVCLKNOENT;
+
+	dvfs_domain = ect_dvfs_get_domain(dvfs_block, vclk->name);
+	if (!dvfs_domain || dvfs_domain->num_of_level != vclk->num_rates)
+		return -EVCLKINVAL;
+
+	for (i = 0; i < dvfs_domain->num_of_level; i++) {
+		if (dvfs_domain->list_level[i].level_en)
+			enabled_count++;
+	}
+
+	if (!enabled_count) {
+		pr_warn("%s: ECT has no enabled OPP flags; retaining all %d CAL levels\n",
+			vclk->name, vclk->num_rates);
+		for (i = 0; i < dvfs_domain->num_of_level; i++)
+			table[i] = 1;
+	} else {
+		for (i = 0; i < dvfs_domain->num_of_level; i++)
+			table[i] = !!dvfs_domain->list_level[i].level_en;
+	}
+
+	return dvfs_domain->num_of_level;
+}
+
 int vclk_get_bigturbo_table(unsigned int *table)
 {
 	void *gen_block;

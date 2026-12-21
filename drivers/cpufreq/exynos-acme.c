@@ -790,7 +790,7 @@ static __init void set_policy(struct exynos_cpufreq_domain *domain)
 
 	policy = cpufreq_cpu_get_raw(cpumask_first(&domain->cpus));
 	if (policy)
-		policy->max = max;
+		policy->max = min_t(unsigned int, max, domain->max_freq);
 }
 
 static __init void init_sysfs(void) { }
@@ -800,6 +800,8 @@ static __init int init_table(struct exynos_cpufreq_domain *domain)
 	unsigned int index;
 	unsigned long *table;
 	unsigned int *volt_table;
+	int *level_en_table;
+	int level_en_count;
 	struct exynos_cpufreq_dm *dm;
 	struct exynos_ufc *ufc;
 	struct device *dev;
@@ -814,19 +816,35 @@ static __init int init_table(struct exynos_cpufreq_domain *domain)
 	if (!table)
 		return -ENOMEM;
 
+	level_en_table = kzalloc(sizeof(int) * domain->table_size, GFP_KERNEL);
+	if (!level_en_table) {
+		ret = -ENOMEM;
+		goto free_table;
+	}
+
 	volt_table = kzalloc(sizeof(unsigned int) * domain->table_size, GFP_KERNEL);
 	if (!volt_table) {
 		ret = -ENOMEM;
-		goto free_table;
+		goto free_level_en_table;
 	}
 
 	cal_dfs_get_rate_table(domain->cal_id, table);
 	cal_dfs_get_asv_table(domain->cal_id, volt_table);
 
+	level_en_count = cal_dfs_get_rate_enable_table(domain->cal_id, level_en_table);
+	if (level_en_count != domain->table_size) {
+		pr_warn("CPUFREQ domain%d: ECT enabled OPP table unavailable (%d/%u); retaining CAL rows\n",
+			domain->id, level_en_count, domain->table_size);
+		for (index = 0; index < domain->table_size; index++)
+			level_en_table[index] = 1;
+	}
+
 	for (index = 0; index < domain->table_size; index++) {
 		domain->freq_table[index].driver_data = index;
 
-		if (table[index] > domain->max_freq)
+		if (!level_en_table[index])
+			domain->freq_table[index].frequency = CPUFREQ_ENTRY_INVALID;
+		else if (table[index] > domain->max_freq)
 			domain->freq_table[index].frequency = CPUFREQ_ENTRY_INVALID;
 		else if (table[index] < domain->min_freq)
 			domain->freq_table[index].frequency = CPUFREQ_ENTRY_INVALID;
@@ -856,11 +874,16 @@ static __init int init_table(struct exynos_cpufreq_domain *domain)
 	domain->freq_table[index].frequency = CPUFREQ_TABLE_END;
 
 	kfree(volt_table);
+	kfree(level_en_table);
 
 	free_table:
 	kfree(table);
 
 	return ret;
+
+	free_level_en_table:
+	kfree(level_en_table);
+	goto free_table;
 }
 
 static __init void set_boot_qos(struct exynos_cpufreq_domain *domain)
@@ -1233,21 +1256,39 @@ static __init int init_domain(struct exynos_cpufreq_domain *domain,
 	if (domain->id == 0) {
 		unsigned int cal_min_freq = cal_dfs_get_min_freq(domain->cal_id);
 
-		domain->max_usable_freq = arg_cpu_max_c1;
-		domain->max_freq = arg_cpu_max_c1;
-		domain->min_usable_freq = max_t(unsigned int, (unsigned int)arg_cpu_min_c1, cal_min_freq);
+		domain->max_usable_freq = min_t(unsigned long, domain->max_freq,
+						arg_cpu_max_c1);
+		domain->max_freq = domain->max_usable_freq;
+		domain->min_usable_freq = max_t(unsigned int, domain->min_freq,
+			max_t(unsigned int, (unsigned int)arg_cpu_min_c1,
+			      cal_min_freq));
 		domain->min_freq = domain->min_usable_freq;
-		pr_info("CPUFREQ LITTLE: requested min %lu kHz, CAL floor %u kHz, effective min %u kHz\n",
-			arg_cpu_min_c1, cal_min_freq, domain->min_freq);
+		if (domain->min_freq > domain->max_freq) {
+			pr_err("CPUFREQ LITTLE: effective min %u kHz exceeds max %u kHz\n",
+			       domain->min_freq, domain->max_freq);
+			return -ERANGE;
+		}
+		pr_info("CPUFREQ LITTLE: requested min %lu kHz, CAL floor %u kHz, effective min %u kHz, requested max %lu kHz, effective max %u kHz\n",
+			arg_cpu_min_c1, cal_min_freq, domain->min_freq,
+			arg_cpu_max_c1, domain->max_freq);
 	} else if (domain->id == 1) {
 		unsigned int cal_min_freq = cal_dfs_get_min_freq(domain->cal_id);
 
-		domain->max_usable_freq = arg_cpu_max_c2;
-		domain->max_freq = arg_cpu_max_c2;
-		domain->min_usable_freq = max_t(unsigned int, (unsigned int)arg_cpu_min_c2, cal_min_freq);
+		domain->max_usable_freq = min_t(unsigned long, domain->max_freq,
+						arg_cpu_max_c2);
+		domain->max_freq = domain->max_usable_freq;
+		domain->min_usable_freq = max_t(unsigned int, domain->min_freq,
+			max_t(unsigned int, (unsigned int)arg_cpu_min_c2,
+			      cal_min_freq));
 		domain->min_freq = domain->min_usable_freq;
-		pr_info("CPUFREQ BIG: requested min %lu kHz, CAL floor %u kHz, effective min %u kHz\n",
-			arg_cpu_min_c2, cal_min_freq, domain->min_freq);
+		if (domain->min_freq > domain->max_freq) {
+			pr_err("CPUFREQ BIG: effective min %u kHz exceeds max %u kHz\n",
+			       domain->min_freq, domain->max_freq);
+			return -ERANGE;
+		}
+		pr_info("CPUFREQ BIG: requested min %lu kHz, CAL floor %u kHz, effective min %u kHz, requested max %lu kHz, effective max %u kHz\n",
+			arg_cpu_min_c2, cal_min_freq, domain->min_freq,
+			arg_cpu_max_c2, domain->max_freq);
 	}
 
 	domain->boot_freq = cal_dfs_get_boot_freq(domain->cal_id);

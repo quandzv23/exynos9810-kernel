@@ -15,6 +15,9 @@ on:
     paths:
       - 'drivers/cpufreq/exynos-acme.c'
       - 'drivers/soc/samsung/cal-if/vclk.c'
+      - 'drivers/soc/samsung/cal-if/vclk.h'
+      - 'drivers/soc/samsung/cal-if/cal-if.c'
+      - 'include/soc/samsung/cal-if.h'
       - 'kernel/sched/cpufreq_schedutil.c'
       - 'drivers/gpu/arm/exynos/backend/gpexbe_clock.c'
       - 'drivers/gpu/arm/exynos/include/gpexbe_clock.h'
@@ -63,6 +66,11 @@ jobs:
           grep -Fq 'obj-$(CONFIG_SEC_INPUT_BOOSTER)' drivers/input/Makefile
           ! grep -Fq 'obj-$(CONFIG_ARCH_EXYNOS)' drivers/input/Makefile
           grep -Fq 'lowest enabled OPP' drivers/soc/samsung/cal-if/vclk.c
+          grep -Fq 'vclk_get_rate_enable_table' drivers/soc/samsung/cal-if/vclk.c
+          grep -Fq 'cal_dfs_get_rate_enable_table' drivers/soc/samsung/cal-if/cal-if.c
+          grep -Fq 'if (!level_en_table[index])' drivers/cpufreq/exynos-acme.c
+          grep -Fq 'policy->max = min_t(unsigned int, max, domain->max_freq);' drivers/cpufreq/exynos-acme.c
+          grep -Fq 'effective min %u kHz exceeds max %u kHz' drivers/cpufreq/exynos-acme.c
           grep -Fq 'Descend through one driver-supported OPP at a time' kernel/sched/cpufreq_schedutil.c
           grep -Fq 'CPUFREQ_RELATION_H);' kernel/sched/cpufreq_schedutil.c
           grep -Fq 'gpexbe_clock_get_min_freq' drivers/gpu/arm/exynos/backend/gpexbe_clock.c
