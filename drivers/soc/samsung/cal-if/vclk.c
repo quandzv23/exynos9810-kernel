@@ -776,13 +776,22 @@ static struct ect_voltage_table *get_max_min_freq_lv(struct ect_voltage_domain *
 		asv_table_ver = table->table_version;
 	}
 
+	*max_lv = -1;
+	*min_lv = -1;
+
+	/*
+	 * Older ECT voltage-table versions have no per-level enable bitmap.
+	 * In that case, keep the DVFS ECT operating range and do not derive
+	 * additional limits from an absent ASV mask.
+	 */
+	if (!table->level_en || domain->num_of_level <= 0)
+		return table;
+
 	/*
 	 * ASV enables a contiguous range in the descending frequency table.
 	 * Keep only the first contiguous enabled range; do not bridge disabled
 	 * rows when calculating the usable minimum and maximum.
 	 */
-	*max_lv = -1;
-	*min_lv = -1;
 	for (i = 0; i < domain->num_of_level; i++) {
 		if (table->level_en[i]) {
 			if (*max_lv < 0)
@@ -859,15 +868,19 @@ static int vclk_get_asv_info(struct vclk *vclk)
 		vclk->min_freq = -1;
 	}
 
-	if (table->boot_level_idx >= 0)
-		vclk->boot_freq = domain->level_list[table->boot_level_idx] * 1000;
-	else
-		vclk->boot_freq = -1;
+	/*
+	 * ASV tables from older ECT versions use -1 for these indices.
+	 * Preserve the boot/resume frequencies already selected from DVFS ECT.
+	 */
+	if (table->boot_level_idx >= 0 &&
+	    table->boot_level_idx < domain->num_of_level)
+		vclk->boot_freq =
+			domain->level_list[table->boot_level_idx] * 1000;
 
-	if (table->resume_level_idx >= 0)
-		vclk->resume_freq = domain->level_list[table->resume_level_idx] * 1000;
-	else
-		vclk->resume_freq = -1;
+	if (table->resume_level_idx >= 0 &&
+	    table->resume_level_idx < domain->num_of_level)
+		vclk->resume_freq =
+			domain->level_list[table->resume_level_idx] * 1000;
 
 minmax_skip:
 	pr_debug("   num_rates    : %7d\n", vclk->num_rates);
