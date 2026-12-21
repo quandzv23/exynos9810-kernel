@@ -79,13 +79,15 @@ u64 gpex_clock_get_time_busy(int level)
 static int gpex_clock_update_config_data_from_dt(void)
 {
 	int ret = 0;
-	struct freq_volt *fv_array;
+	struct freq_volt *fv_array = NULL;
+	dt_clock_item *dt_clock_table;
 	int asv_lv_num;
 	int i, j;
 	int dt_min_clock;
 	int requested_min_clock;
 	int cal_min_clock;
 	int actual_min_clock = 0;
+	int actual_max_clock = 0;
 
 	clk_info.gpu_max_clock = gpexbe_devicetree_get_int(gpu_max_clock);
 	dt_min_clock = gpexbe_devicetree_get_int(gpu_min_clock);
@@ -101,52 +103,81 @@ static int gpex_clock_update_config_data_from_dt(void)
 	clk_info.boot_clock = gpexbe_clock_get_boot_freq();
 	clk_info.gpu_max_clock_limit = gpexbe_clock_get_max_freq();
 
-	/* TODO: rename the table_size variable to something more sensible like  row_cnt */
 	clk_info.table_size = gpexbe_devicetree_get_int(gpu_dvfs_table_size.row);
+	if (clk_info.table_size <= 0 || clk_info.gpu_max_clock <= 0) {
+		GPU_LOG(MALI_EXYNOS_ERROR, "Invalid GPU Device Tree frequency table bounds\n");
+		return -EINVAL;
+	}
+
 	clk_info.table = kcalloc(clk_info.table_size, sizeof(gpu_clock_info), GFP_KERNEL);
-
-	asv_lv_num = gpexbe_clock_get_level_num();
-	fv_array = kcalloc(asv_lv_num, sizeof(*fv_array), GFP_KERNEL);
-
-	if (!fv_array)
+	if (!clk_info.table)
 		return -ENOMEM;
 
+	asv_lv_num = gpexbe_clock_get_level_num();
+	if (asv_lv_num <= 0 || asv_lv_num > 48) {
+		GPU_LOG(MALI_EXYNOS_ERROR, "Invalid GPU CAL OPP count %d\n", asv_lv_num);
+		ret = -EINVAL;
+		goto err;
+	}
+
+	fv_array = kcalloc(asv_lv_num, sizeof(*fv_array), GFP_KERNEL);
+	if (!fv_array) {
+		ret = -ENOMEM;
+		goto err;
+	}
+
+	dt_clock_table = gpexbe_devicetree_get_clock_table();
+	if (!dt_clock_table) {
+		GPU_LOG(MALI_EXYNOS_ERROR, "GPU Device Tree OPP table is missing\n");
+		ret = -EINVAL;
+		goto err;
+	}
+
 	ret = gpexbe_clock_get_rate_asv_table(fv_array, asv_lv_num);
-	if (!ret)
-		GPU_LOG(MALI_EXYNOS_ERROR, "Failed to get G3D ASV table from CAL IF\n");
+	if (ret != asv_lv_num) {
+		GPU_LOG(MALI_EXYNOS_ERROR,
+			"GPU CAL/ASV table mismatch: expected %d levels, got %d\n",
+			asv_lv_num, ret);
+		ret = ret < 0 ? ret : -EINVAL;
+		goto err;
+	}
 
 	for (i = 0; i < asv_lv_num; i++) {
 		int cal_freq = fv_array[i].freq;
 		int cal_vol = fv_array[i].volt;
-		dt_clock_item *dt_clock_table = gpexbe_devicetree_get_clock_table();
 
-		if (cal_freq <= clk_info.gpu_max_clock && cal_freq >= clk_info.gpu_min_clock) {
-			for (j = 0; j < clk_info.table_size; j++) {
-				if (cal_freq == dt_clock_table[j].clock) {
-					clk_info.table[j].clock = cal_freq;
-					clk_info.table[j].voltage = cal_vol;
-				}
+		if (cal_freq <= 0 || cal_vol <= 0 ||
+		    cal_freq > clk_info.gpu_max_clock ||
+		    cal_freq < requested_min_clock)
+			continue;
+
+		for (j = 0; j < clk_info.table_size; j++) {
+			if (cal_freq == dt_clock_table[j].clock) {
+				clk_info.table[j].clock = cal_freq;
+				clk_info.table[j].voltage = cal_vol;
 			}
 		}
 	}
 
-	/* Select the lowest minimum OPP that actually exists in both CAL and DT. */
+	/* Use only OPPs present in both the CAL/ASV data and the Device Tree. */
 	for (j = 0; j < clk_info.table_size; j++) {
 		int clock = clk_info.table[j].clock;
 
-		if (clock >= requested_min_clock && clock > 0 &&
-		    (!actual_min_clock || clock < actual_min_clock))
+		if (clock <= 0 || clk_info.table[j].voltage <= 0)
+			continue;
+
+		if (!actual_min_clock || clock < actual_min_clock)
 			actual_min_clock = clock;
+		if (clock > actual_max_clock)
+			actual_max_clock = clock;
 	}
 
-	if (!actual_min_clock) {
+	if (!actual_min_clock || !actual_max_clock) {
 		GPU_LOG(MALI_EXYNOS_ERROR,
-			"No GPU CAL OPP is available at or above requested minimum %d kHz\n",
-			requested_min_clock);
-		kfree(fv_array);
-		kfree(clk_info.table);
-		clk_info.table = NULL;
-		return -EINVAL;
+			"No GPU CAL OPP is available in the requested range %d-%d kHz\n",
+			requested_min_clock, clk_info.gpu_max_clock);
+		ret = -EINVAL;
+		goto err;
 	}
 
 	if (actual_min_clock != requested_min_clock)
@@ -154,14 +185,28 @@ static int gpex_clock_update_config_data_from_dt(void)
 			"Requested GPU minimum %d kHz is not an OPP; clamping to CAL OPP %d kHz\n",
 			requested_min_clock, actual_min_clock);
 
-	clk_info.gpu_min_clock = actual_min_clock;
-	GPU_LOG(MALI_EXYNOS_INFO,
-		"GPU minimum: DTS request %d kHz, CAL floor %d kHz, matched OPP %d kHz\n",
-		dt_min_clock, cal_min_clock, actual_min_clock);
-	kfree(fv_array);
+	if (actual_max_clock != clk_info.gpu_max_clock)
+		GPU_LOG(MALI_EXYNOS_WARNING,
+			"Requested GPU maximum %d kHz is not available; clamping to CAL/DT OPP %d kHz\n",
+			clk_info.gpu_max_clock, actual_max_clock);
 
+	clk_info.gpu_min_clock = actual_min_clock;
+	clk_info.gpu_max_clock = actual_max_clock;
+	GPU_LOG(MALI_EXYNOS_INFO,
+		"GPU OPP table: requested min %d kHz, CAL floor %d kHz, accepted range %d-%d kHz\n",
+		dt_min_clock, cal_min_clock, actual_max_clock, actual_min_clock);
+
+	kfree(fv_array);
 	return 0;
+
+err:
+	kfree(fv_array);
+	kfree(clk_info.table);
+	clk_info.table = NULL;
+	clk_info.table_size = 0;
+	return ret;
 }
+
 
 static int set_clock_using_calapi(int clk)
 {
@@ -308,8 +353,16 @@ static int gpex_clock_set_helper(int clock)
 int gpex_clock_init_time_in_state(void)
 {
 	int i;
-	int max_clk_idx = gpex_clock_get_table_idx(clk_info.gpu_max_clock);
-	int min_clk_idx = gpex_clock_get_table_idx(clk_info.gpu_min_clock);
+	int max_clk_idx;
+	int min_clk_idx;
+
+	if (!clk_info.table || clk_info.table_size <= 0)
+		return -EINVAL;
+
+	max_clk_idx = gpex_clock_get_table_idx(clk_info.gpu_max_clock);
+	min_clk_idx = gpex_clock_get_table_idx(clk_info.gpu_min_clock);
+	if (max_clk_idx < 0 || min_clk_idx < 0 || max_clk_idx > min_clk_idx)
+		return -EINVAL;
 
 	for (i = max_clk_idx; i <= min_clk_idx; i++) {
 		clk_info.table[i].time = 0;
@@ -351,6 +404,7 @@ static int gpu_check_target_clock(int clock)
 int gpex_clock_init(struct device **dev)
 {
 	int i = 0;
+	int ret;
 
 	mutex_init(&clk_info.clock_lock);
 	clk_info.kbdev = container_of(dev, struct kbase_device, dev);
@@ -362,13 +416,27 @@ int gpex_clock_init(struct device **dev)
 		clk_info.user_min_lock[i] = 0;
 	}
 
-	gpex_clock_update_config_data_from_dt();
-	gpex_clock_init_time_in_state();
-	gpex_clock_sysfs_init(&clk_info);
+	ret = gpex_clock_update_config_data_from_dt();
+	if (ret) {
+		GPU_LOG(MALI_EXYNOS_ERROR, "Failed to initialize a valid GPU CAL/DT OPP table (%d)\n",
+			ret);
+		clk_info.kbdev = NULL;
+		return ret;
+	}
 
+	ret = gpex_clock_init_time_in_state();
+	if (ret) {
+		GPU_LOG(MALI_EXYNOS_ERROR, "Invalid GPU time-in-state OPP indexes (%d)\n", ret);
+		kfree(clk_info.table);
+		clk_info.table = NULL;
+		clk_info.table_size = 0;
+		clk_info.kbdev = NULL;
+		return ret;
+	}
+
+	gpex_clock_sysfs_init(&clk_info);
 	gpex_utils_get_exynos_context()->clk_info = &clk_info;
 
-	/* TODO: return proper error when error */
 	return 0;
 }
 
