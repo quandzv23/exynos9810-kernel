@@ -18,6 +18,8 @@
  * http://www.gnu.org/licenses/gpl-2.0.html.
  */
 
+#include <linux/device.h>
+
 #include <gpex_platform.h>
 #include <gpex_utils.h>
 #include <gpex_debug.h>
