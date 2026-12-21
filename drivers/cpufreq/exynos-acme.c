@@ -812,88 +812,47 @@ static __init int init_table(struct exynos_cpufreq_domain *domain)
 	unsigned int actual_min_freq = ~0U;
 	unsigned int actual_max_freq = 0;
 	unsigned int valid_levels = 0;
-	unsigned long *table;
-	unsigned int *volt_table;
-	int *level_en_table;
-	int level_en_count;
+	struct dvfs_rate_volt *table;
 	struct exynos_cpufreq_dm *dm;
 	struct exynos_ufc *ufc;
-	int rate_count, volt_count;
+	int num_of_entries;
 	int ret = 0;
 
-	if (!domain->table_size)
+	/*
+	 * cal_dfs_get_rate_asv_table() returns the paired CAL frequency and
+	 * ASV voltage rows. Its internal buffers are limited to 48 OPPs.
+	 */
+	if (!domain->table_size || domain->table_size > 48)
 		return -EINVAL;
 
-	/*
-	 * Fetch matching CAL frequency and ASV voltage arrays. Reject a partial
-	 * or mismatched table instead of registering OPPs with guessed voltages.
-	 */
-	table = kzalloc(sizeof(unsigned long) * domain->table_size, GFP_KERNEL);
+	table = kcalloc(domain->table_size, sizeof(*table), GFP_KERNEL);
 	if (!table)
 		return -ENOMEM;
 
-	volt_table = kzalloc(sizeof(unsigned int) * domain->table_size, GFP_KERNEL);
-	if (!volt_table) {
-		ret = -ENOMEM;
+	num_of_entries = cal_dfs_get_rate_asv_table(domain->cal_id, table);
+	if (num_of_entries <= 0 ||
+	    (unsigned int)num_of_entries != domain->table_size) {
+		pr_err("CPUFREQ domain%d: invalid CAL/ASV table (%d/%u)\n",
+			domain->id, num_of_entries, domain->table_size);
+		ret = -EINVAL;
 		goto free_table;
 	}
 
-	rate_count = cal_dfs_get_rate_table(domain->cal_id, table);
-	if (rate_count < 0 || (unsigned int)rate_count != domain->table_size) {
-		pr_err("CPUFREQ domain%d: invalid CAL rate table (%d/%u)\n",
-			domain->id, rate_count, domain->table_size);
-		ret = -EINVAL;
-		goto free_volt_table;
-	}
-
-	volt_count = cal_dfs_get_asv_table(domain->cal_id, volt_table);
-	if (volt_count < 0 || (unsigned int)volt_count != domain->table_size) {
-		pr_err("CPUFREQ domain%d: invalid ASV voltage table (%d/%u)\n",
-			domain->id, volt_count, domain->table_size);
-		ret = -EINVAL;
-		goto free_volt_table;
-	}
-
-	/*
-	 * Read the ECT level-enable bitmap separately. Keep the original row
-	 * indices so each frequency remains paired with its ASV voltage.
-	 */
-	level_en_table = kzalloc(sizeof(int) * domain->table_size, GFP_KERNEL);
-	if (!level_en_table) {
-		ret = -ENOMEM;
-		goto free_volt_table;
-	}
-
-	level_en_count = cal_dfs_get_rate_enable_table(domain->cal_id,
-						       level_en_table);
-	if (level_en_count < 0 ||
-	    (unsigned int)level_en_count != domain->table_size) {
-		pr_err("CPUFREQ domain%d: invalid ECT OPP enable table (%d/%u)\n",
-			domain->id, level_en_count, domain->table_size);
-		ret = -EINVAL;
-		goto free_level_en_table;
-	}
-
 	for (index = 0; index < domain->table_size; index++) {
-		unsigned int frequency = (unsigned int)table[index];
-		unsigned int voltage = volt_table[index];
+		unsigned int frequency = (unsigned int)table[index].rate;
+		unsigned int voltage = table[index].volt;
 
 		domain->freq_table[index].driver_data = index;
 		domain->freq_table[index].frequency = CPUFREQ_ENTRY_INVALID;
 
 		/*
-		 * Only expose real CAL OPPs with a paired ASV voltage and within
-		 * the requested/ECT/Device Tree operating window.
+		 * Only expose real CAL OPPs with a paired, non-zero ASV voltage
+		 * inside the silicon/Device Tree operating window.
 		 */
-		if (!level_en_table[index] || !frequency || !voltage ||
+		if (!frequency || !voltage ||
 		    frequency > domain->max_freq ||
 		    frequency < domain->min_freq)
 			goto init_constraints;
-
-		domain->freq_table[index].frequency = frequency;
-		valid_levels++;
-		actual_min_freq = min(actual_min_freq, frequency);
-		actual_max_freq = max(actual_max_freq, frequency);
 
 		{
 			struct cpumask mask;
@@ -903,26 +862,35 @@ static __init int init_table(struct exynos_cpufreq_domain *domain)
 			cpumask_and(&mask, &domain->cpus, cpu_online_mask);
 			dev = cpumask_empty(&mask) ? NULL :
 				get_cpu_device(cpumask_first(&mask));
-			if (dev) {
-				opp_ret = dev_pm_opp_add(dev,
-						(unsigned long)frequency * 1000,
-						voltage);
-				if (opp_ret && opp_ret != -EEXIST)
-					pr_warn("CPUFREQ domain%d: failed to register OPP %u kHz (%d)\n",
-						domain->id, frequency, opp_ret);
-			} else {
-				pr_warn("CPUFREQ domain%d: no online CPU for OPP registration\n",
+			if (!dev) {
+				pr_err("CPUFREQ domain%d: no online CPU for OPP registration\n",
 					domain->id);
+				ret = -ENODEV;
+				goto free_table;
+			}
+
+			opp_ret = dev_pm_opp_add(dev,
+					(unsigned long)frequency * 1000,
+					voltage);
+			if (opp_ret && opp_ret != -EEXIST) {
+				pr_err("CPUFREQ domain%d: failed to register OPP %u kHz (%d)\n",
+					domain->id, frequency, opp_ret);
+				ret = opp_ret;
+				goto free_table;
 			}
 		}
 
-	init_constraints:
-		/* Initialize table of DVFS manager constraint */
-		list_for_each_entry(dm, &domain->dm_list, list)
-			dm->c.freq_table[index].master_freq =
-				level_en_table[index] ? table[index] : 0;
+		domain->freq_table[index].frequency = frequency;
+		valid_levels++;
+		actual_min_freq = min(actual_min_freq, frequency);
+		actual_max_freq = max(actual_max_freq, frequency);
 
-		/* Initialize table of UFC */
+init_constraints:
+		/* Keep DVFS Manager constraint table aligned with the CAL row. */
+		list_for_each_entry(dm, &domain->dm_list, list)
+			dm->c.freq_table[index].master_freq = table[index].rate;
+
+		/* Keep UFC table aligned with the accepted CPU frequency table. */
 		list_for_each_entry(ufc, &domain->ufc_list, list)
 			ufc->info.freq_table[index].master_freq =
 				domain->freq_table[index].frequency;
@@ -932,13 +900,13 @@ static __init int init_table(struct exynos_cpufreq_domain *domain)
 	domain->freq_table[index].frequency = CPUFREQ_TABLE_END;
 
 	if (!valid_levels) {
-		pr_err("CPUFREQ domain%d: no enabled CAL OPP fits requested range %u-%u kHz\n",
+		pr_err("CPUFREQ domain%d: no CAL/ASV OPP fits requested range %u-%u kHz\n",
 			domain->id, domain->min_freq, domain->max_freq);
 		ret = -ERANGE;
-		goto free_level_en_table;
+		goto free_table;
 	}
 
-	/* Align policy limits to real, accepted OPPs rather than arbitrary values. */
+	/* Align all exposed limits to real, paired CAL/ASV OPPs. */
 	domain->min_freq = actual_min_freq;
 	domain->max_freq = actual_max_freq;
 	domain->min_usable_freq = actual_min_freq;
@@ -946,16 +914,10 @@ static __init int init_table(struct exynos_cpufreq_domain *domain)
 	pr_info("CPUFREQ domain%d: accepted %u OPPs, usable range %u-%u kHz\n",
 		domain->id, valid_levels, actual_min_freq, actual_max_freq);
 
-free_level_en_table:
-	kfree(level_en_table);
-free_volt_table:
-	kfree(volt_table);
 free_table:
 	kfree(table);
-
 	return ret;
 }
-
 
 static __init void set_boot_qos(struct exynos_cpufreq_domain *domain)
 {
