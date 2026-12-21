@@ -64,6 +64,37 @@ int gpex_dvfs_set_clock_callback(void)
 typedef int (*GET_NEXT_LEVEL)(int utilization);
 static GET_NEXT_LEVEL gpu_dvfs_get_next_level;
 
+static int gpu_dvfs_resolve_start_step(int requested_clock)
+{
+	int min_clock = gpex_clock_get_min_clock();
+	int max_clock = gpex_clock_get_max_clock();
+	int valid_clock;
+	int step;
+
+	if (min_clock <= 0 || max_clock <= 0 || min_clock > max_clock)
+		return -EINVAL;
+
+	/* The boot/BL start rate may be disabled by ECT or absent from the DT. */
+	if (requested_clock < min_clock)
+		requested_clock = min_clock;
+	else if (requested_clock > max_clock)
+		requested_clock = max_clock;
+
+	step = gpex_clock_get_table_idx(requested_clock);
+	if (step >= 0)
+		return step;
+
+	valid_clock = gpex_get_valid_gpu_clock(requested_clock, true);
+	if (valid_clock < 0)
+		valid_clock = min_clock;
+
+	step = gpex_clock_get_table_idx(valid_clock);
+	if (step < 0)
+		step = gpex_clock_get_table_idx(min_clock);
+
+	return step;
+}
+
 static int gpu_dvfs_governor_default(int utilization);
 static int gpu_dvfs_governor_interactive(int utilization);
 static int gpu_dvfs_governor_joint(int utilization);
@@ -470,6 +501,7 @@ int gpu_dvfs_decide_next_freq(int utilization)
 int gpu_dvfs_governor_setting(int governor_type)
 {
 	unsigned long flags;
+	int start_step;
 
 	if ((governor_type < 0) || (governor_type >= G3D_MAX_GOVERNOR_NUM)) {
 		GPU_LOG(MALI_EXYNOS_WARNING, "%s: invalid governor type (%d)\n", __func__,
@@ -477,8 +509,15 @@ int gpu_dvfs_governor_setting(int governor_type)
 		return -1;
 	}
 
+	if (!dvfs)
+		return -EINVAL;
+
+	start_step = gpu_dvfs_resolve_start_step(governor_info[governor_type].start_clk);
+	if (start_step < 0)
+		return start_step;
+
 	spin_lock_irqsave(&dvfs->spinlock, flags);
-	dvfs->step = gpex_clock_get_table_idx(governor_info[governor_type].start_clk);
+	dvfs->step = start_step;
 	gpu_dvfs_get_next_level = (GET_NEXT_LEVEL)(governor_info[governor_type].governor);
 
 	dvfs->env_data.utilization = 80;
@@ -497,6 +536,7 @@ int gpu_dvfs_governor_setting(int governor_type)
 int gpu_dvfs_governor_setting_locked(int governor_type)
 {
 	unsigned long flags;
+	int start_step;
 
 	if ((governor_type < 0) || (governor_type >= G3D_MAX_GOVERNOR_NUM)) {
 		GPU_LOG(MALI_EXYNOS_WARNING, "%s: invalid governor type (%d)\n", __func__,
@@ -504,8 +544,15 @@ int gpu_dvfs_governor_setting_locked(int governor_type)
 		return -1;
 	}
 
+	if (!dvfs)
+		return -EINVAL;
+
+	start_step = gpu_dvfs_resolve_start_step(governor_info[governor_type].start_clk);
+	if (start_step < 0)
+		return start_step;
+
 	spin_lock_irqsave(&dvfs->spinlock, flags);
-	dvfs->step = gpex_clock_get_table_idx(governor_info[governor_type].start_clk);
+	dvfs->step = start_step;
 	gpu_dvfs_get_next_level = (GET_NEXT_LEVEL)(governor_info[governor_type].governor);
 
 	dvfs->governor_type = governor_type;
