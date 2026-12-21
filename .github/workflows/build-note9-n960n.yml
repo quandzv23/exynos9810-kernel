@@ -53,7 +53,7 @@ jobs:
           # CAL: keep ECT enabled OPP bounds and ASV limits consistent.
           grep -Fq 'vclk_get_rate_enable_table' drivers/soc/samsung/cal-if/vclk.c
           grep -Fq 'cal_dfs_get_rate_enable_table' drivers/soc/samsung/cal-if/cal-if.c
-          grep -Fq 'vclk->min_freq = max(vclk->min_freq, asv_min_freq);' drivers/soc/samsung/cal-if/vclk.c
+          grep -Fq 'vclk_get_lowest_enabled_rate(vclk)' drivers/soc/samsung/cal-if/vclk.c\n          grep -Fq 'vclk->min_freq = max(lowest_ect_freq, asv_min_freq);' drivers/soc/samsung/cal-if/vclk.c\n          grep -Fq 'battery min floor ECT=' drivers/soc/samsung/cal-if/vclk.c\n          ! grep -Fq 'goto minmax_skip;' drivers/soc/samsung/cal-if/vclk.c
           grep -Fq 'min(vclk->max_freq, asv_max_freq)' drivers/soc/samsung/cal-if/vclk.c
           grep -Fq 'enabled OPP bounds' drivers/soc/samsung/cal-if/vclk.c
           grep -Fq 'candidate[0] == asv_table_ver' drivers/soc/samsung/cal-if/vclk.c
@@ -110,7 +110,7 @@ jobs:
           ! grep -Fq 'set_boot_qos' drivers/cpufreq/exynos-acme.c
           ! grep -Fq '40 * USEC_PER_SEC' drivers/cpufreq/exynos-acme.c
 
-          bash -n apollo.sh
+          if ! bash -n apollo.sh >/tmp/apollo-syntax.log 2>&1; then\n            cat /tmp/apollo-syntax.log\n            echo 'Apollo build script failed bash syntax validation'\n            bash -nv apollo.sh 2>&1 | tail -n 80\n            exit 1\n          fi
 
       - name: Install build dependencies
         run: |

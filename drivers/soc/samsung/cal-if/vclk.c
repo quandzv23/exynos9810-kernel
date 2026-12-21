@@ -805,6 +805,51 @@ static struct ect_voltage_table *get_max_min_freq_lv(struct ect_voltage_domain *
 	return table;
 }
 
+static unsigned int vclk_get_lowest_enabled_rate(struct vclk *vclk)
+{
+	struct ect_dvfs_domain *dvfs_domain;
+	void *dvfs_block;
+	unsigned int lowest_rate = 0;
+	bool has_enabled_level = false;
+	int i;
+
+	if (!vclk)
+		return 0;
+
+	dvfs_block = ect_get_block("DVFS");
+	if (!dvfs_block)
+		return 0;
+
+	dvfs_domain = ect_dvfs_get_domain(dvfs_block, vclk->name);
+	if (!dvfs_domain || !dvfs_domain->list_level ||
+	    dvfs_domain->num_of_level <= 0 ||
+	    (unsigned int)dvfs_domain->num_of_level != vclk->num_rates)
+		return 0;
+
+	for (i = 0; i < dvfs_domain->num_of_level; i++) {
+		unsigned int rate = dvfs_domain->list_level[i].level;
+
+		if (!dvfs_domain->list_level[i].level_en)
+			continue;
+
+		has_enabled_level = true;
+		if (!lowest_rate || rate < lowest_rate)
+			lowest_rate = rate;
+	}
+
+	/* ECT tables without per-level flags retain their complete OPP list. */
+	if (!has_enabled_level) {
+		for (i = 0; i < dvfs_domain->num_of_level; i++) {
+			unsigned int rate = dvfs_domain->list_level[i].level;
+
+			if (!lowest_rate || rate < lowest_rate)
+				lowest_rate = rate;
+		}
+	}
+
+	return lowest_rate;
+}
+
 static int vclk_get_asv_info(struct vclk *vclk)
 {
 	void *asv_block;
@@ -812,6 +857,9 @@ static int vclk_get_asv_info(struct vclk *vclk)
 	struct ect_voltage_table *table = NULL;
 	int max_lv, min_lv;
 	int ret = 0;
+	unsigned int lowest_ect_freq;
+	unsigned int previous_min_freq;
+	bool has_minmax_row = false;
 	char buf[32];
 	void *gen_block;
 	struct ect_gen_param_table *minmax = NULL;
@@ -822,6 +870,10 @@ static int vclk_get_asv_info(struct vclk *vclk)
 
 	domain = ect_asv_get_domain(asv_block, vclk->name);
 	if (domain == NULL)
+		return -EVCLKINVAL;
+
+	if (domain->num_of_level <= 0 || !domain->level_list ||
+	    (unsigned int)domain->num_of_level != vclk->num_rates)
 		return -EVCLKINVAL;
 
 	gen_block = ect_get_block("GEN");
@@ -835,24 +887,27 @@ static int vclk_get_asv_info(struct vclk *vclk)
 				unsigned int *candidate =
 					&minmax->parameter[minmax->num_of_col * i];
 
-				if (candidate[0] == asv_table_ver)
-					goto minmax_skip;
+				if (candidate[0] == asv_table_ver) {
+					has_minmax_row = true;
+					break;
+				}
 			}
 		}
 
-		if (minmax)
+		if (minmax && !has_minmax_row)
 			pr_warn("%s: no matching MINMAX row for ASV version %u; applying ASV limits\n",
 				vclk->name, asv_table_ver);
 	}
 
+	/* Apply ASV limits even when GEN MINMAX has a matching row. */
 	table = get_max_min_freq_lv(domain, asv_table_ver, &max_lv, &min_lv);
-	if (table == NULL)
+	if (table == NULL || !table->level_en)
 		return -EVCLKFAULT;
 
 	if (max_lv >= 0) {
 		unsigned int asv_max_freq = domain->level_list[max_lv] * 1000;
 
-		/* Keep the stricter upper bound selected by DVFS ECT. */
+		/* Keep the stricter upper bound selected by DVFS/ASV. */
 		vclk->max_freq = vclk->max_freq ?
 			min(vclk->max_freq, asv_max_freq) : asv_max_freq;
 	} else if (!vclk->max_freq) {
@@ -862,15 +917,32 @@ static int vclk_get_asv_info(struct vclk *vclk)
 	if (min_lv >= 0) {
 		unsigned int asv_min_freq = domain->level_list[min_lv] * 1000;
 
-		/* Keep the stricter lower bound selected by DVFS ECT. */
-		vclk->min_freq = max(vclk->min_freq, asv_min_freq);
+		lowest_ect_freq = vclk_get_lowest_enabled_rate(vclk);
+		if (lowest_ect_freq) {
+			previous_min_freq = vclk->min_freq;
+			/*
+			 * The usable lower bound is the intersection of ECT-enabled
+			 * and ASV-enabled OPPs. A stale/high GEN MINMAX or ECT
+			 * min_frequency must not hide a lower calibrated OPP.
+			 */
+			vclk->min_freq = max(lowest_ect_freq, asv_min_freq);
+			pr_info("%s: battery min floor ECT=%u kHz ASV=%u kHz old=%u kHz new=%u kHz MINMAX=%s\n",
+				vclk->name, lowest_ect_freq, asv_min_freq,
+				previous_min_freq, vclk->min_freq,
+				has_minmax_row ? "matched" : "not-matched");
+		} else {
+			/* Without a matching ECT table, retain the conservative floor. */
+			vclk->min_freq = max(vclk->min_freq, asv_min_freq);
+			pr_warn("%s: keeping conservative min %u kHz; no valid ECT OPP floor\n",
+				vclk->name, vclk->min_freq);
+		}
 	} else if (!vclk->min_freq) {
 		vclk->min_freq = -1;
 	}
 
 	/*
 	 * ASV tables from older ECT versions use -1 for these indices.
-	 * Preserve the boot/resume frequencies already selected from DVFS ECT.
+	 * Preserve boot/resume frequencies already selected from DVFS ECT.
 	 */
 	if (table->boot_level_idx >= 0 &&
 	    table->boot_level_idx < domain->num_of_level)
@@ -882,13 +954,21 @@ static int vclk_get_asv_info(struct vclk *vclk)
 		vclk->resume_freq =
 			domain->level_list[table->resume_level_idx] * 1000;
 
-minmax_skip:
+	if (!vclk->min_freq || !vclk->max_freq ||
+	    vclk->min_freq > vclk->max_freq) {
+		pr_err("%s: invalid ECT/ASV range %u-%u kHz after min-floor selection\n",
+			vclk->name, vclk->min_freq, vclk->max_freq);
+		return -EVCLKINVAL;
+	}
+
 	pr_debug("   num_rates    : %7d\n", vclk->num_rates);
 	pr_debug("   num_clk_list : %7d\n", vclk->num_list);
 	pr_debug("   max_freq     : %7d\n", vclk->max_freq);
 	pr_debug("   min_freq     : %7d\n", vclk->min_freq);
 	pr_debug("   boot_freq    : %7d\n", vclk->boot_freq);
 	pr_debug("   resume_freq  : %7d\n", vclk->resume_freq);
+	pr_info("%s: final validated DVFS range %u-%u kHz\n",
+		vclk->name, vclk->min_freq, vclk->max_freq);
 
 	return ret;
 }
