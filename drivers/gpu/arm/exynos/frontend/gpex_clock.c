@@ -82,12 +82,14 @@ static int gpex_clock_update_config_data_from_dt(void)
 	struct freq_volt *fv_array;
 	int asv_lv_num;
 	int i, j;
+	int dt_min_clock;
 	int requested_min_clock;
 	int cal_min_clock;
 	int actual_min_clock = 0;
 
 	clk_info.gpu_max_clock = gpexbe_devicetree_get_int(gpu_max_clock);
-	requested_min_clock = gpexbe_devicetree_get_int(gpu_min_clock);
+	dt_min_clock = gpexbe_devicetree_get_int(gpu_min_clock);
+	requested_min_clock = dt_min_clock;
 	cal_min_clock = gpexbe_clock_get_min_freq();
 	if (cal_min_clock > requested_min_clock) {
 		GPU_LOG(MALI_EXYNOS_WARNING,
@@ -153,6 +155,9 @@ static int gpex_clock_update_config_data_from_dt(void)
 			requested_min_clock, actual_min_clock);
 
 	clk_info.gpu_min_clock = actual_min_clock;
+	GPU_LOG(MALI_EXYNOS_INFO,
+		"GPU minimum: DTS request %d kHz, CAL floor %d kHz, matched OPP %d kHz\n",
+		dt_min_clock, cal_min_clock, actual_min_clock);
 	kfree(fv_array);
 
 	return 0;
