@@ -224,9 +224,10 @@ int fvmap_set_raw_voltage_table(unsigned int id, int uV)
 	return 0;
 }
 
-int fvmap_get_voltage_table(unsigned int id, unsigned int *table)
+int fvmap_get_voltage_table(unsigned int id, unsigned int *table,
+			    unsigned int capacity)
 {
-	struct fvmap_header *fvmap_header = fvmap_base;
+	struct fvmap_header *fvmap_header;
 	struct rate_volt_header *fv_table;
 	int idx, i;
 	int num_of_lv;
@@ -234,17 +235,23 @@ int fvmap_get_voltage_table(unsigned int id, unsigned int *table)
 	if (!IS_ACPM_VCLK(id))
 		return 0;
 
+	if (!table || !fvmap_base)
+		return -EINVAL;
+
 	idx = GET_IDX(id);
-
 	fvmap_header = fvmap_base;
-	fv_table = fvmap_base + fvmap_header[idx].o_ratevolt;
 	num_of_lv = fvmap_header[idx].num_of_lv;
+	if (num_of_lv <= 0 || (unsigned int)num_of_lv > capacity) {
+		pr_err("FVMAP: voltage table has %d levels, capacity is %u for id %#x\\n",
+			num_of_lv, capacity, id);
+		return -EINVAL;
+	}
 
+	fv_table = fvmap_base + fvmap_header[idx].o_ratevolt;
 	for (i = 0; i < num_of_lv; i++)
 		table[i] = fv_table->table[i].volt;
 
 	return num_of_lv;
-
 }
 
 int fvmap_get_raw_voltage_table(unsigned int id)

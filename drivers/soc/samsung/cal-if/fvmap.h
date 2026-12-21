@@ -45,14 +45,16 @@ struct dvfs_table {
 
 #ifdef CONFIG_ACPM_DVFS
 extern int fvmap_init(void __iomem *sram_base);
-extern int fvmap_get_voltage_table(unsigned int id, unsigned int *table);
+extern int fvmap_get_voltage_table(unsigned int id, unsigned int *table,
+					 unsigned int capacity);
 #else
 static inline int fvmap_init(void __iomem *sram_base)
 {
 	return 0;
 }
 
-static inline int fvmap_get_voltage_table(unsigned int id, unsigned int *table)
+static inline int fvmap_get_voltage_table(unsigned int id, unsigned int *table,
+					 unsigned int capacity)
 {
 	return 0;
 }

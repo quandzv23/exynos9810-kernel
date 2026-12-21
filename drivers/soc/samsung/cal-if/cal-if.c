@@ -303,7 +303,7 @@ int cal_cluster_status(unsigned int cluster)
 
 int cal_dfs_get_asv_table(unsigned int id, unsigned int *table)
 {
-	return fvmap_get_voltage_table(id, table);
+	return fvmap_get_voltage_table(id, table, cal_dfs_get_lv_num(id));
 }
 
 void cal_dfs_set_volt_margin(unsigned int id, int volt)
@@ -317,15 +317,29 @@ int cal_dfs_get_rate_asv_table(unsigned int id,
 {
 	unsigned long rate[48];
 	unsigned int volt[48];
+	int num_of_levels;
 	int num_of_entry;
+	int num_of_voltages;
 	int idx;
 
-	num_of_entry = cal_dfs_get_rate_table(id, rate);
-	if (num_of_entry == 0)
-		return 0;
+	if (!table)
+		return -EINVAL;
 
-	if (num_of_entry != cal_dfs_get_asv_table(id, volt))
-		return 0;
+	/* The temporary CAL frequency and voltage arrays hold 48 entries. */
+	num_of_levels = cal_dfs_get_lv_num(id);
+	if (num_of_levels <= 0 || num_of_levels > 48) {
+		pr_err("CAL: invalid OPP count %d for rate/ASV table\\n",
+			num_of_levels);
+		return -EINVAL;
+	}
+
+	num_of_entry = cal_dfs_get_rate_table(id, rate);
+	if (num_of_entry <= 0 || num_of_entry != num_of_levels)
+		return -EINVAL;
+
+	num_of_voltages = cal_dfs_get_asv_table(id, volt);
+	if (num_of_voltages != num_of_entry)
+		return -EINVAL;
 
 	for (idx = 0; idx < num_of_entry; idx++) {
 		table[idx].rate = rate[idx];

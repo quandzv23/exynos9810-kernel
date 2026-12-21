@@ -912,7 +912,8 @@ init_constraints:
 		/* Keep DVFS Manager constraint table aligned with the CAL row. */
 		list_for_each_entry(dm, &domain->dm_list, list)
 			dm->c.freq_table[index].master_freq =
-				level_en_table[index] ? table[index].rate : 0;
+				domain->freq_table[index].frequency == CPUFREQ_ENTRY_INVALID ?
+				0 : table[index].rate;
 
 		/* Keep UFC table aligned with the accepted CPU frequency table. */
 		list_for_each_entry(ufc, &domain->ufc_list, list)
