@@ -855,7 +855,7 @@ static __init int init_table(struct exynos_cpufreq_domain *domain)
 						       level_en_table);
 	if (level_en_count < 0 ||
 	    (unsigned int)level_en_count != domain->table_size) {
-		pr_err("CPUFREQ domain%d: invalid ECT enable table (%d/%u)\\n",
+		pr_err("CPUFREQ domain%d: invalid ECT enable table (%d/%u)\n",
 			domain->id, level_en_count, domain->table_size);
 		ret = -EINVAL;
 		goto free_level_en_table;
@@ -889,7 +889,7 @@ static __init int init_table(struct exynos_cpufreq_domain *domain)
 				pr_err("CPUFREQ domain%d: no online CPU for OPP registration\n",
 					domain->id);
 				ret = -ENODEV;
-				goto free_table;
+				goto free_level_en_table;
 			}
 
 			opp_ret = dev_pm_opp_add(dev,
@@ -899,7 +899,7 @@ static __init int init_table(struct exynos_cpufreq_domain *domain)
 				pr_err("CPUFREQ domain%d: failed to register OPP %u kHz (%d)\n",
 					domain->id, frequency, opp_ret);
 				ret = opp_ret;
-				goto free_table;
+				goto free_level_en_table;
 			}
 		}
 
