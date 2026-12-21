@@ -102,7 +102,11 @@ jobs:
           grep -Fq 'unsigned int capacity' drivers/soc/samsung/cal-if/fvmap.h
           grep -Fq 'max-freq = <0x294280>;' "$DTS"
           grep -Fq 'policy-max = <0x294280>;' "$DTS"
-          grep -Fq 'pm_qos-booting = <0x1d5ba0>;' "$DTS"
+          # Do not reintroduce the old 40-second high-frequency boot lock.
+          ! grep -Fq 'pm_qos-booting' "$DTS"
+          ! grep -Fq 'set_boot_qos' drivers/cpufreq/exynos-acme.c
+          ! grep -Fq '40 * USEC_PER_SEC' drivers/cpufreq/exynos-acme.c
+
           bash -n apollo.sh
 
       - name: Install build dependencies
