@@ -38,21 +38,62 @@ static struct dvfs_info dvfs;
 static int gpu_dvfs_handler_init(void);
 static int gpu_dvfs_handler_deinit(void);
 
-static void gpex_dvfs_context_init(struct device **dev)
+static int gpex_dvfs_context_init(struct device **dev)
 {
 	int i;
+	int max_idx;
+	int min_idx;
+	int valid_count = 0;
+	int table_idx;
 	const char *of_string;
 	gpu_dt *dt = gpexbe_devicetree_get_gpu_dt();
-	dvfs.kbdev = container_of(dev, struct kbase_device, dev);
-	dvfs.table_size = dt->gpu_dvfs_table_size.row;
-	dvfs.table = kcalloc(dvfs.table_size, sizeof(*dvfs.table), GFP_KERNEL);
 
-	for (i = 0; i < dvfs.table_size; i++) {
-		dvfs.table[i].clock = dt->gpu_dvfs_table[i].clock;
-		dvfs.table[i].voltage = 0; // get it from gpex_clock
-		dvfs.table[i].min_threshold = dt->gpu_dvfs_table[i].min_threshold;
-		dvfs.table[i].max_threshold = dt->gpu_dvfs_table[i].max_threshold;
-		dvfs.table[i].down_staycount = dt->gpu_dvfs_table[i].down_staycount;
+	if (!dt || !dt->gpu_dvfs_table ||
+	    dt->gpu_dvfs_table_size.row <= 0)
+		return -EINVAL;
+
+	max_idx = gpex_clock_get_table_idx(gpex_clock_get_max_clock());
+	min_idx = gpex_clock_get_table_idx(gpex_clock_get_min_clock());
+	if (max_idx < 0 || min_idx < max_idx)
+		return -EINVAL;
+
+	dvfs.kbdev = container_of(dev, struct kbase_device, dev);
+	dvfs.table_size = min_idx - max_idx + 1;
+	dvfs.table = kcalloc(dvfs.table_size, sizeof(*dvfs.table), GFP_KERNEL);
+	if (!dvfs.table)
+		return -ENOMEM;
+
+	/*
+	 * Rebuild the governor table from the CAL/ASV/DT intersection.
+	 * This keeps governor indices aligned with gpex_clock's compact table
+	 * and removes OPPs disabled by the silicon ECT enable flags.
+	 */
+	for (i = 0; i < dt->gpu_dvfs_table_size.row; i++) {
+		table_idx = gpex_clock_get_table_idx(dt->gpu_dvfs_table[i].clock);
+		if (table_idx < max_idx || table_idx > min_idx)
+			continue;
+
+		dvfs.table[table_idx - max_idx].clock =
+			gpex_clock_get_clock(table_idx);
+		dvfs.table[table_idx - max_idx].voltage =
+			gpex_clock_get_voltage(dvfs.table[table_idx - max_idx].clock);
+		dvfs.table[table_idx - max_idx].min_threshold =
+			dt->gpu_dvfs_table[i].min_threshold;
+		dvfs.table[table_idx - max_idx].max_threshold =
+			dt->gpu_dvfs_table[i].max_threshold;
+		dvfs.table[table_idx - max_idx].down_staycount =
+			dt->gpu_dvfs_table[i].down_staycount;
+		valid_count++;
+	}
+
+	if (valid_count != dvfs.table_size) {
+		GPU_LOG(MALI_EXYNOS_ERROR,
+			"GPU DVFS table mismatch: accepted %d of %d validated OPPs\n",
+			valid_count, dvfs.table_size);
+		kfree(dvfs.table);
+		dvfs.table = NULL;
+		dvfs.table_size = 0;
+		return -EINVAL;
 	}
 
 	of_string = gpexbe_devicetree_get_str(governor);
@@ -82,7 +123,20 @@ static void gpex_dvfs_context_init(struct device **dev)
 	}
 
 	dvfs.gpu_dvfs_config_clock = gpexbe_devicetree_get_int(gpu_dvfs_bl_config_clock);
+	if (gpex_clock_get_table_idx(dvfs.gpu_dvfs_config_clock) < 0) {
+		int config_clock = dvfs.gpu_dvfs_config_clock;
+
+		if (config_clock > gpex_clock_get_max_clock())
+			config_clock = gpex_clock_get_max_clock();
+		if (config_clock < gpex_clock_get_min_clock())
+			config_clock = gpex_clock_get_min_clock();
+		dvfs.gpu_dvfs_config_clock = gpex_get_valid_gpu_clock(config_clock, true);
+		if (dvfs.gpu_dvfs_config_clock < 0)
+			dvfs.gpu_dvfs_config_clock = gpex_clock_get_min_clock();
+	}
 	dvfs.polling_speed = gpexbe_devicetree_get_int(gpu_dvfs_polling_time);
+
+	return 0;
 }
 
 static int gpu_dvfs_calculate_env_data(void)
@@ -274,12 +328,22 @@ static void gpu_pm_metrics_term(void)
 
 int gpex_dvfs_init(struct device **dev)
 {
+	int ret;
+
 	spin_lock_init(&dvfs.spinlock);
 	mutex_init(&dvfs.handler_lock);
 
-	gpex_dvfs_context_init(dev);
+	ret = gpex_dvfs_context_init(dev);
+	if (ret)
+		return ret;
 
-	gpu_dvfs_governor_init(&dvfs);
+	ret = gpu_dvfs_governor_init(&dvfs);
+	if (ret) {
+		kfree(dvfs.table);
+		dvfs.table = NULL;
+		dvfs.table_size = 0;
+		return ret;
+	}
 
 	gpu_dvfs_handler_init();
 
