@@ -50,8 +50,8 @@
 
 int gpex_platform_init(struct device **dev)
 {
-	/* TODO: check return value */
-	/* TODO: becareful with order */
+	int ret;
+
 	gpexbe_devicetree_init(*dev);
 	gpex_utils_init(dev);
 	gpex_debug_init(dev);
@@ -69,9 +69,19 @@ int gpex_platform_init(struct device **dev)
 	gpexbe_llc_coherency_init(dev);
 
 	gpexbe_pm_init();
-	gpexbe_clock_init();
+	ret = gpexbe_clock_init();
+	if (ret) {
+		dev_err(*dev, "Failed to initialize GPU CAL clock backend: %d\n", ret);
+		return ret;
+	}
+
 	gpex_pm_init();
-	gpex_clock_init(dev);
+	ret = gpex_clock_init(dev);
+	if (ret) {
+		dev_err(*dev, "Failed to initialize GPU CAL/DT OPP table: %d\n", ret);
+		gpexbe_clock_term();
+		return ret;
+	}
 
 	gpexbe_qos_init();
 	gpexbe_bts_init();
