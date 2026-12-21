@@ -61,6 +61,9 @@ jobs:
           grep -Fq 'candidate[0] == main_rev' drivers/soc/samsung/cal-if/vclk.c
           grep -Fq 'no OFFSET row for revision' drivers/soc/samsung/cal-if/vclk.c
           grep -Fq 'falling back to highest available version' drivers/soc/samsung/cal-if/vclk.c
+          grep -Fq 'first contiguous enabled range' drivers/soc/samsung/cal-if/vclk.c
+          grep -Fq 'Older ECT voltage-table versions have no per-level enable bitmap' drivers/soc/samsung/cal-if/vclk.c
+          grep -Fq 'Preserve the boot/resume frequencies already selected from DVFS ECT' drivers/soc/samsung/cal-if/vclk.c
 
           grep -Fq 'cal_dfs_get_rate_enable_table' include/soc/samsung/cal-if.h
 
