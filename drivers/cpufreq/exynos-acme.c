@@ -798,6 +798,8 @@ static __init void init_sysfs(void) { }
 static __init int init_table(struct exynos_cpufreq_domain *domain)
 {
 	unsigned int index;
+	unsigned int effective_min_freq = 0;
+	unsigned int effective_max_freq = 0;
 	unsigned long *table;
 	unsigned int *volt_table;
 	int *level_en_table;
@@ -851,6 +853,12 @@ static __init int init_table(struct exynos_cpufreq_domain *domain)
 		else {
 			struct cpumask mask;
 			domain->freq_table[index].frequency = table[index];
+
+			if (!effective_min_freq || table[index] < effective_min_freq)
+				effective_min_freq = table[index];
+			if (table[index] > effective_max_freq)
+				effective_max_freq = table[index];
+
 			/* Add OPP table to first cpu of domain */
 			dev = get_cpu_device(cpumask_first(&domain->cpus));
 			if (!dev)
@@ -873,6 +881,29 @@ static __init int init_table(struct exynos_cpufreq_domain *domain)
 	domain->freq_table[index].driver_data = index;
 	domain->freq_table[index].frequency = CPUFREQ_TABLE_END;
 
+	/*
+	 * The requested minimum can fall between hardware OPPs. Publish the
+	 * exact range that survived CAL enable flags and min/max filtering so
+	 * cpufreq and PM QoS never advertise an unsupported boundary.
+	 */
+	if (!effective_min_freq || !effective_max_freq) {
+		pr_err("CPUFREQ domain%d: no usable OPP in requested range (%u-%u kHz)\\n",
+			domain->id, domain->min_freq, domain->max_freq);
+		ret = -EINVAL;
+		goto free_opp_tables;
+	}
+
+	if (domain->min_freq != effective_min_freq ||
+	    domain->max_freq != effective_max_freq)
+		pr_info("CPUFREQ domain%d: effective OPP range max %u kHz, min %u kHz\\n",
+			domain->id, effective_max_freq, effective_min_freq);
+
+	domain->min_freq = effective_min_freq;
+	domain->max_freq = effective_max_freq;
+	domain->min_usable_freq = effective_min_freq;
+	domain->max_usable_freq = effective_max_freq;
+
+	free_opp_tables:
 	kfree(volt_table);
 	kfree(level_en_table);
 
