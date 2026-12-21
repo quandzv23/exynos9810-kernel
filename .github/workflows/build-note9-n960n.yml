@@ -15,6 +15,8 @@ on:
       - 'drivers/gpu/arm/exynos/include/gpexbe_clock.h'
       - 'drivers/gpu/arm/exynos/frontend/gpex_clock.c'
       - 'drivers/gpu/arm/exynos/frontend/gpex_platform.c'
+      - 'drivers/gpu/arm/exynos/frontend/gpu_dvfs_governor.c'
+      - 'drivers/gpu/arm/exynos/frontend/gpex_dvfs.c'
       - 'arch/arm64/boot/dts/exynos/exynos9810-crownlte_kor_26.dts'
       - 'arch/arm64/configs/apollo_defconfig'
       - 'drivers/input/Makefile'
@@ -83,8 +85,14 @@ jobs:
           grep -Fq 'ret != asv_lv_num' drivers/gpu/arm/exynos/frontend/gpex_clock.c
           grep -Fq 'actual_max_clock' drivers/gpu/arm/exynos/frontend/gpex_clock.c
           grep -Fq 'ret = gpex_clock_update_config_data_from_dt();' drivers/gpu/arm/exynos/frontend/gpex_clock.c
+          grep -Fq 'clk_info.table_size = valid_count;' drivers/gpu/arm/exynos/frontend/gpex_clock.c
+          grep -Fq 'dvfs.table_size = min_idx - max_idx + 1;' drivers/gpu/arm/exynos/frontend/gpex_dvfs.c
+          grep -Fq 'gpex_clock_get_table_idx(dt->gpu_dvfs_table[i].clock)' drivers/gpu/arm/exynos/frontend/gpex_dvfs.c
+          grep -Fq 'ret = gpu_dvfs_context_init(dev);' drivers/gpu/arm/exynos/frontend/gpex_dvfs.c
+          grep -Fq 'gpu_dvfs_resolve_start_step' drivers/gpu/arm/exynos/frontend/gpu_dvfs_governor.c
           grep -Fq 'ret = gpexbe_clock_init();' drivers/gpu/arm/exynos/frontend/gpex_platform.c
           grep -Fq 'ret = gpex_clock_init(dev);' drivers/gpu/arm/exynos/frontend/gpex_platform.c
+          grep -Fq 'ret = gpex_dvfs_init(dev);' drivers/gpu/arm/exynos/frontend/gpex_platform.c
 
           # GPU and CPU policy tables must retain real hardware OPPs only.
           grep -Fq 'gpu_min_clock = <0x186a0>;' "$DTS"
