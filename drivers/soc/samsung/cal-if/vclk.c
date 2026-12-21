@@ -689,12 +689,20 @@ static int vclk_get_dfs_info(struct vclk *vclk)
 			    vclk->lut[i].rate == minmax_table[MINMAX_RESUME_FREQ] * 1000)
 				vclk->resume_freq = vclk->lut[i].rate;
 		}
-	} else{
-		if (dvfs_domain->boot_level_idx != -1)
-			vclk->boot_freq = vclk->lut[dvfs_domain->boot_level_idx].rate;
+	} else {
+		if (dvfs_domain->boot_level_idx >= 0 &&
+		    dvfs_domain->boot_level_idx < vclk->num_rates &&
+		    vclk_rate_is_enabled(vclk,
+			vclk->lut[dvfs_domain->boot_level_idx].rate))
+			vclk->boot_freq =
+				vclk->lut[dvfs_domain->boot_level_idx].rate;
 
-		if (dvfs_domain->resume_level_idx != -1)
-			vclk->resume_freq = vclk->lut[dvfs_domain->resume_level_idx].rate;
+		if (dvfs_domain->resume_level_idx >= 0 &&
+		    dvfs_domain->resume_level_idx < vclk->num_rates &&
+		    vclk_rate_is_enabled(vclk,
+			vclk->lut[dvfs_domain->resume_level_idx].rate))
+			vclk->resume_freq =
+				vclk->lut[dvfs_domain->resume_level_idx].rate;
 	}
 
 	return ret;
