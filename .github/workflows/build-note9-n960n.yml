@@ -62,7 +62,7 @@ jobs:
           ! grep -Fq 'CONFIG_SEC_INPUT_BOOSTER=y' arch/arm64/configs/apollo_defconfig
           grep -Fq 'obj-$(CONFIG_SEC_INPUT_BOOSTER)' drivers/input/Makefile
           ! grep -Fq 'obj-$(CONFIG_ARCH_EXYNOS)' drivers/input/Makefile
-          grep -Fq 'ECT/CAL floor' drivers/soc/samsung/cal-if/vclk.c
+          grep -Fq 'lowest enabled OPP' drivers/soc/samsung/cal-if/vclk.c
           grep -Fq 'Descend through one driver-supported OPP at a time' kernel/sched/cpufreq_schedutil.c
           grep -Fq 'CPUFREQ_RELATION_H);' kernel/sched/cpufreq_schedutil.c
           grep -Fq 'gpexbe_clock_get_min_freq' drivers/gpu/arm/exynos/backend/gpexbe_clock.c
