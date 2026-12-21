@@ -170,6 +170,24 @@ static void sugov_update_commit(struct sugov_policy *sg_policy, u64 time,
 	struct cpufreq_policy *policy = sg_policy->policy;
 	int cpu;
 
+	/*
+	 * Descend through one driver-supported OPP at a time. Keep upward
+	 * transitions immediate; the DT down-rate limit sets the spacing
+	 * between successive downward steps.
+	 */
+	if (next_freq < policy->cur && policy->freq_table) {
+		int index;
+
+		index = cpufreq_frequency_table_target(policy, policy->cur - 1,
+						       CPUFREQ_RELATION_L);
+		if (index >= 0) {
+			unsigned int step_freq = policy->freq_table[index].frequency;
+
+			if (step_freq < policy->cur && step_freq > next_freq)
+				next_freq = step_freq;
+		}
+	}
+
 	if (sugov_up_down_rate_limit(sg_policy, time, next_freq)) {
 		/* Reset cached freq as next_freq isn't changed */
 		sg_policy->cached_raw_freq = 0;
