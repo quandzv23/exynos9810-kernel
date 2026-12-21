@@ -518,6 +518,21 @@ static int vclk_get_dfs_info(struct vclk *vclk)
 		}
 		vclk->lut[i].params = params;
 	}
+
+	/* Keep the advertised minimum inside the real ECT/CAL OPP table. */
+	if (vclk->num_rates > 0) {
+		unsigned int cal_min_freq = vclk->lut[0].rate;
+
+		for (i = 1; i < vclk->num_rates; i++)
+			cal_min_freq = min(cal_min_freq, vclk->lut[i].rate);
+
+		if (vclk->min_freq < cal_min_freq) {
+			pr_info("%s: requested minimum %u kHz is below CAL floor; using %u kHz\n",
+				vclk->name, vclk->min_freq, cal_min_freq);
+			vclk->min_freq = cal_min_freq;
+		}
+	}
+
 	vclk->boot_freq = 0;
 	vclk->resume_freq = 0;
 
