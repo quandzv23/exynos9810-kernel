@@ -76,9 +76,12 @@ jobs:
           # CAL: keep ECT enabled OPP bounds and ASV limits consistent.
           grep -Fq 'vclk_get_rate_enable_table' drivers/soc/samsung/cal-if/vclk.c
           grep -Fq 'cal_dfs_get_rate_enable_table' drivers/soc/samsung/cal-if/cal-if.c
-          grep -Fq 'vclk_get_lowest_enabled_rate(vclk)' drivers/soc/samsung/cal-if/vclk.c
+          grep -Fq 'vclk_get_lowest_enabled_rate(vclk,' drivers/soc/samsung/cal-if/vclk.c
+          grep -Fq 'bool *has_enable_flags' drivers/soc/samsung/cal-if/vclk.c
           grep -Fq 'vclk->min_freq = max(lowest_ect_freq, asv_min_freq);' drivers/soc/samsung/cal-if/vclk.c
           grep -Fq 'battery min floor ECT=' drivers/soc/samsung/cal-if/vclk.c
+          grep -Fq 'ASV-mask=legacy' drivers/soc/samsung/cal-if/vclk.c
+          grep -Fq 'keep conservative min' drivers/soc/samsung/cal-if/vclk.c
           ! grep -Fq 'goto minmax_skip;' drivers/soc/samsung/cal-if/vclk.c
           grep -Fq 'min(vclk->max_freq, asv_max_freq)' drivers/soc/samsung/cal-if/vclk.c
           grep -Fq 'enabled OPP bounds' drivers/soc/samsung/cal-if/vclk.c
