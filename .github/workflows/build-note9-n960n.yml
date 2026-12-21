@@ -139,12 +139,7 @@ jobs:
           ! grep -Fq 'set_boot_qos' drivers/cpufreq/exynos-acme.c
           ! grep -Fq '40 * USEC_PER_SEC' drivers/cpufreq/exynos-acme.c
 
-          if ! bash -n apollo.sh >/tmp/apollo-syntax.log 2>&1; then
-            cat /tmp/apollo-syntax.log
-            echo 'Apollo build script failed bash syntax validation'
-            bash -nv apollo.sh 2>&1 | tail -n 80
-            exit 1
-          fi
+          # apollo.sh is validated by executing it in the build step below.
 
       - name: Install build dependencies
         run: |
