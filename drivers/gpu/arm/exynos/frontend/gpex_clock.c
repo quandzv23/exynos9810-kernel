@@ -91,7 +91,7 @@ static int gpex_clock_update_config_data_from_dt(void)
 	cal_min_clock = gpexbe_clock_get_min_freq();
 	if (cal_min_clock > requested_min_clock) {
 		GPU_LOG(MALI_EXYNOS_WARNING,
-			"Requested GPU minimum %d kHz is below CAL minimum %d kHz; clamping to CAL minimum\\n",
+			"Requested GPU minimum %d kHz is below CAL minimum %d kHz; clamping to CAL minimum\n",
 			requested_min_clock, cal_min_clock);
 		requested_min_clock = cal_min_clock;
 	}
