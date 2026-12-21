@@ -1,0 +1,203 @@
+name: Build Note9 N960N Battery-Saving Kernel
+
+on:
+  workflow_dispatch:
+    inputs:
+      ksu:
+        description: "Build with KernelSU-Next"
+        type: choice
+        options: ["y", "n"]
+        default: "y"
+        required: true
+      selinux:
+        description: "SELinux mode (2 = Enforcing, 1 = Permissive)"
+        type: choice
+        options: ["2", "1"]
+        default: "2"
+        required: true
+  push:
+    branches:
+      - 'duhan-(4.9.337)'
+    paths:
+      - 'drivers/cpufreq/exynos-acme.c'
+      - 'arch/arm64/boot/dts/exynos/exynos9810-crownlte_kor_26.dts'
+      - 'arch/arm64/configs/apollo_defconfig'
+      - 'drivers/input/Makefile'
+      - 'apollo.sh'
+      - '.github/workflows/build-note9-n960n.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build Galaxy Note9 SM-N960N
+    runs-on: ubuntu-22.04
+    timeout-minutes: 180
+    env:
+      CLANG_DIR_NAME: clang-18.0.1-r522817
+      CLANG_URL: https://android.googlesource.com/platform/prebuilts/clang/host/linux-x86/+archive/refs/heads/llvm-r522817/clang-r522817.tar.gz
+      KSU_MODE: ${{ inputs.ksu || 'y' }}
+      SELINUX_MODE: ${{ inputs.selinux || '2' }}
+
+    steps:
+      - name: Checkout kernel source
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+          submodules: false
+
+      - name: Verify battery-saving configuration
+        shell: bash
+        run: |
+          set -euo pipefail
+          grep -Fq 'unsigned long arg_cpu_min_c1 = 100000;' drivers/cpufreq/exynos-acme.c
+          grep -Fq 'unsigned long arg_cpu_min_c2 = 100000;' drivers/cpufreq/exynos-acme.c
+          grep -Fq 'gpu_min_clock = <0x186a0>;' arch/arm64/boot/dts/exynos/exynos9810-crownlte_kor_26.dts
+          grep -Fq 'min-freq = <0x186a0>;' arch/arm64/boot/dts/exynos/exynos9810-crownlte_kor_26.dts
+          grep -Fq '# CONFIG_SEC_INPUT_BOOSTER is not set' arch/arm64/configs/apollo_defconfig
+          ! grep -Fq 'obj-$(CONFIG_ARCH_EXYNOS)' drivers/input/Makefile | grep -Fq 'input_booster_lsi.o'
+          bash -n apollo.sh
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential bc bison flex gawk \
+            libssl-dev libelf-dev libncurses5-dev libncursesw5-dev \
+            device-tree-compiler python3 cpio zip unzip zstd lz4 xz-utils \
+            curl wget bsdiff pigz rsync
+
+      - name: Fetch pinned KernelSU-Next
+        if: env.KSU_MODE == 'y'
+        shell: bash
+        run: |
+          set -euo pipefail
+          EXPECTED="$(sed -n 's/^CR_KSU_PIN=//p' apollo.sh | tr -d '"')"
+          KSU_SHA="$(git ls-tree HEAD KernelSU-Next | awk '{print $3}')"
+          test -n "$KSU_SHA"
+          test "$KSU_SHA" = "$EXPECTED"
+          rm -rf KernelSU-Next
+          mkdir KernelSU-Next
+          git -C KernelSU-Next init -q
+          git -C KernelSU-Next remote add origin https://github.com/KernelSU-Next/KernelSU-Next.git
+          git -C KernelSU-Next fetch --depth 1 origin "$KSU_SHA"
+          git -C KernelSU-Next checkout -q FETCH_HEAD
+          test "$(git -C KernelSU-Next rev-parse HEAD)" = "$EXPECTED"
+          test -f KernelSU-Next/kernel/Makefile
+
+      - name: Cache Google Clang 18
+        id: clang-cache
+        uses: actions/cache@v4
+        with:
+          path: ../compiler/${{ env.CLANG_DIR_NAME }}
+          key: clang-${{ env.CLANG_DIR_NAME }}
+
+      - name: Download Google Clang 18
+        if: steps.clang-cache.outputs.cache-hit != 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "../compiler/${CLANG_DIR_NAME}"
+          curl -fL --retry 3 "${CLANG_URL}" | tar -xz -C "../compiler/${CLANG_DIR_NAME}"
+          test -x "../compiler/${CLANG_DIR_NAME}/bin/clang"
+          "../compiler/${CLANG_DIR_NAME}/bin/clang" --version | head -1
+
+      - name: Build Note9 N960N boot image
+        shell: bash
+        run: |
+          set -euo pipefail
+          chmod +x apollo.sh Apollo/A.I.K/*.sh
+          printf '%s\\n' 6 3 "${SELINUX_MODE}" "${KSU_MODE}" y | bash apollo.sh 2>&1 | tee build.log
+          IMG="$(find Apollo/Product -maxdepth 1 -type f -name '*.img' -print -quit)"
+          test -n "$IMG"
+          test -s "$IMG"
+          echo "BUILT_IMAGE=$IMG" >> "$GITHUB_ENV"
+          ls -lh "$IMG"
+
+      - name: Package standalone N960N recovery ZIP
+        shell: bash
+        run: |
+          set -euo pipefail
+          IMG="${BUILT_IMAGE}"
+          NAME="$(basename "$IMG" .img)"
+          UB="Apollo/A.I.K/bin/linux/x86_64/unpackbootimg"
+          chmod +x "$UB"
+          cp "$IMG" /tmp/note9.img
+          rm -rf /tmp/note9-unpack
+          mkdir -p /tmp/note9-unpack
+          "$UB" -i /tmp/note9.img -o /tmp/note9-unpack/
+          test -s /tmp/note9-unpack/note9.img-zImage
+          test -s /tmp/note9-unpack/note9.img-dtb
+
+          rm -rf pkg
+          cp -a Apollo/kernelzip pkg
+          cp /tmp/note9-unpack/note9.img-zImage pkg/floyd/N960N-kernel
+          cp /tmp/note9-unpack/note9.img-dtb pkg/floyd/N960N-dtb
+
+          python3 - "$NAME" <<'PY'
+          import re
+          import sys
+
+          name = sys.argv[1]
+          path = "pkg/META-INF/com/google/android/update-binary"
+          with open(path, encoding="utf-8") as f:
+              script = f.read()
+
+          gate = "if echo $device | grep '[GN]96[05][FN]'; then"
+          if script.count(gate) != 1:
+              raise SystemExit("Unexpected installer device gate; refusing to rewrite it")
+          script = script.replace(gate, "if echo $device | grep 'N960N'; then", 1)
+
+          block = '''ui_print "Detecting device..."
+              if echo $device | grep 'N960N'; then
+                  ui_print "- Note9 N960N detected"
+                  mv N960N-kernel kernel
+                  mv N960N-dtb extra
+                  sleep 1
+              else
+                  ui_print "! Device is not supported"
+                  ui_print "Aborting..."
+                  sleep 1
+                  exit 1
+              fi
+
+              '''
+          script, count = re.subn(
+              r'ui_print "Detecting device\\.\\.\\."\\n.*?(?=ui_print "- Installing DS-ACK-V1 Kernel")',
+              lambda _: block,
+              script,
+              count=1,
+              flags=re.S,
+          )
+          if count != 1:
+              raise SystemExit("Could not locate installer device-selection block")
+          script = script.replace("fkv", name)
+          with open(path, "w", encoding="utf-8", newline="\\n") as f:
+              f.write(script)
+          PY
+
+          rm -f pkg/floyd/tools/bsdiff
+          bash -n pkg/META-INF/com/google/android/update-binary
+          (cd pkg && zip -qr "../Apollo/Product/${NAME}.zip" .)
+          unzip -t "Apollo/Product/${NAME}.zip"
+          unzip -l "Apollo/Product/${NAME}.zip" | grep -E 'N960N-kernel|N960N-dtb|update-binary'
+
+      - name: Upload boot image and recovery ZIP
+        uses: actions/upload-artifact@v4
+        with:
+          name: DS-ACK-Note9-N960N-Battery-Saving
+          path: |
+            Apollo/Product/*.img
+            Apollo/Product/*.zip
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Upload build log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: DS-ACK-Note9-N960N-build-log
+          path: build.log
+          if-no-files-found: ignore
+          retention-days: 7
