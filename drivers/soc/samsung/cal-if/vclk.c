@@ -526,20 +526,27 @@ static int vclk_get_dfs_info(struct vclk *vclk)
 	 */
 	if (vclk->num_rates > 0) {
 		unsigned int cal_min_freq = dvfs_domain->min_frequency;
+		unsigned int lowest_level_freq = 0;
 		unsigned int lowest_enabled_freq = 0;
 
 		for (i = 0; i < vclk->num_rates; i++) {
+			unsigned int level_freq = dvfs_domain->list_level[i].level;
+
+			if (!lowest_level_freq || level_freq < lowest_level_freq)
+				lowest_level_freq = level_freq;
+
 			if (dvfs_domain->list_level[i].level_en &&
-			    (!lowest_enabled_freq ||
-			     dvfs_domain->list_level[i].level < lowest_enabled_freq))
-				lowest_enabled_freq = dvfs_domain->list_level[i].level;
+			    (!lowest_enabled_freq || level_freq < lowest_enabled_freq))
+				lowest_enabled_freq = level_freq;
 		}
 
 		if (lowest_enabled_freq)
 			cal_min_freq = max(cal_min_freq, lowest_enabled_freq);
-		else
-			pr_warn("%s: ECT has no enabled-level flags; retaining domain floor %u kHz\n",
+		else {
+			cal_min_freq = max(cal_min_freq, lowest_level_freq);
+			pr_warn("%s: ECT has no enabled-level flags; using the lowest ECT row and domain floor (%u kHz)\n",
 				vclk->name, cal_min_freq);
+		}
 
 		if (vclk->min_freq < cal_min_freq) {
 			pr_info("%s: requested minimum %u kHz is below ECT/CAL floor; using %u kHz\n",
