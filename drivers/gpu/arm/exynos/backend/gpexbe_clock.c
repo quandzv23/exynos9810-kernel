@@ -28,6 +28,7 @@
 
 struct _clock_backend_info {
 	int boot_clock;
+	int min_clock;
 	int max_clock_limit;
 };
 
@@ -63,6 +64,11 @@ int gpexbe_clock_get_rate_asv_table(struct freq_volt *fv_array, int level_num)
 int gpexbe_clock_get_boot_freq(void)
 {
 	return pm_info.boot_clock;
+}
+
+int gpexbe_clock_get_min_freq(void)
+{
+	return pm_info.min_clock;
 }
 
 int gpexbe_clock_get_max_freq(void)
@@ -104,6 +110,7 @@ int gpexbe_clock_init(void)
 	}
 
 	pm_info.boot_clock = cal_dfs_get_boot_freq(cal_id);
+	pm_info.min_clock = (int)cal_dfs_get_min_freq(cal_id);
 	pm_info.max_clock_limit = (int)cal_dfs_get_max_freq(cal_id);
 
 	gpex_utils_get_exynos_context()->pm_info = &pm_info;
@@ -115,5 +122,6 @@ void gpexbe_clock_term(void)
 {
 	cal_id = 0;
 	pm_info.boot_clock = 0;
+	pm_info.min_clock = 0;
 	pm_info.max_clock_limit = 0;
 }
