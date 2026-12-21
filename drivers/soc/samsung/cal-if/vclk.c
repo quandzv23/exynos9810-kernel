@@ -639,8 +639,7 @@ static int vclk_get_dfs_info(struct vclk *vclk)
 		if (!has_enabled_levels) {
 			lowest_enabled_freq = lowest_level_freq;
 			highest_enabled_freq = highest_level_freq;
-			pr_warn("%s: ECT has no enabled-level flags; retaining all OPP rows
-",
+			pr_warn("%s: ECT has no enabled-level flags; retaining all OPP rows\n",
 				vclk->name);
 		}
 
@@ -659,16 +658,14 @@ static int vclk_get_dfs_info(struct vclk *vclk)
 
 		if (!vclk->min_freq || !vclk->max_freq ||
 		    vclk->min_freq > vclk->max_freq) {
-			pr_err("%s: invalid ECT/CAL operating range %u-%u kHz (requested %u-%u kHz)
-",
+			pr_err("%s: invalid ECT/CAL operating range %u-%u kHz (requested %u-%u kHz)\n",
 				vclk->name, vclk->min_freq, vclk->max_freq,
 				requested_min_freq, requested_max_freq);
 			ret = -EVCLKINVAL;
 			goto err_nomem2;
 		}
 
-		pr_info("%s: requested range %u-%u kHz, ECT limits %u-%u kHz, enabled OPP bounds %u-%u kHz, effective range %u-%u kHz
-",
+		pr_info("%s: requested range %u-%u kHz, ECT limits %u-%u kHz, enabled OPP bounds %u-%u kHz, effective range %u-%u kHz\n",
 			vclk->name, requested_min_freq, requested_max_freq,
 			dvfs_domain->min_frequency, dvfs_domain->max_frequency,
 			lowest_enabled_freq, highest_enabled_freq,
