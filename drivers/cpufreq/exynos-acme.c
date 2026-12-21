@@ -1327,6 +1327,11 @@ static __init int early_init_domain(struct exynos_cpufreq_domain *domain,
 
 	/* Get size of frequency table from CAL */
 	domain->table_size = cal_dfs_get_lv_num(domain->cal_id);
+	if (!domain->table_size) {
+		pr_err("CPUFREQ: CAL returned an empty OPP table for domain %u\n",
+		       domain->id);
+		return -EINVAL;
+	}
 
 	/* Get cpumask which belongs to domain */
 	ret = of_property_read_string(dn, "sibling-cpus", &buf);

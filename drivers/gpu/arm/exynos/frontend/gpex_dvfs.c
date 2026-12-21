@@ -43,6 +43,7 @@ static int gpex_dvfs_context_init(struct device **dev)
 	int i;
 	int dst;
 	int dt_table_size;
+	int start_clock;
 	int ret = 0;
 	const char *of_string;
 	gpu_dt *dt = gpexbe_devicetree_get_gpu_dt();
@@ -107,8 +108,16 @@ static int gpex_dvfs_context_init(struct device **dev)
 		dvfs.governor_type = G3D_DVFS_GOVERNOR_DEFAULT;
 	}
 
+	start_clock = gpex_clock_get_boot_clock();
+	if (gpex_clock_get_table_idx(start_clock) < 0) {
+		start_clock = gpex_clock_get_max_clock();
+		GPU_LOG(MALI_EXYNOS_WARNING,
+			"Boot GPU clock is not a matched OPP; starting at highest valid OPP %d kHz\n",
+			start_clock);
+	}
+
 	for (i = 0; i < G3D_MAX_GOVERNOR_NUM; i++)
-		gpu_dvfs_update_start_clk(i, gpex_clock_get_boot_clock());
+		gpu_dvfs_update_start_clk(i, start_clock);
 
 	dvfs.gpu_dvfs_config_clock = gpexbe_devicetree_get_int(gpu_dvfs_bl_config_clock);
 	dvfs.polling_speed = gpexbe_devicetree_get_int(gpu_dvfs_polling_time);
@@ -322,7 +331,13 @@ int gpex_dvfs_init(struct device **dev)
 	if (ret)
 		return ret;
 
-	gpu_dvfs_governor_init(&dvfs);
+	ret = gpu_dvfs_governor_init(&dvfs);
+	if (ret) {
+		kfree(dvfs.table);
+		dvfs.table = NULL;
+		dvfs.table_size = 0;
+		return ret;
+	}
 
 	gpu_dvfs_handler_init();
 

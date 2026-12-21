@@ -24,7 +24,6 @@ on:
       - 'drivers/gpu/arm/exynos/include/gpexbe_clock.h'
       - 'drivers/gpu/arm/exynos/frontend/gpex_dvfs.c'
       - 'drivers/gpu/arm/exynos/frontend/gpex_platform.c'
-      - 'drivers/gpu/arm/exynos/include/gpexbe_clock.h'
       - 'drivers/gpu/arm/exynos/frontend/gpex_clock.c'
       - 'arch/arm64/boot/dts/exynos/exynos9810-crownlte_kor_26.dts'
       - 'arch/arm64/configs/apollo_defconfig'
@@ -72,6 +71,8 @@ jobs:
           grep -Fq 'lowest enabled OPP' drivers/soc/samsung/cal-if/vclk.c
           grep -Fq 'vclk->lut[i].enabled' drivers/soc/samsung/cal-if/vclk.c
           grep -Fq 'cal_dfs_is_rate_enabled(domain->cal_id, index)' drivers/cpufreq/exynos-acme.c
+          grep -Fq 'CAL returned an empty OPP table' drivers/cpufreq/exynos-acme.c
+          grep -Fq 'Boot GPU clock is not a matched OPP' drivers/gpu/arm/exynos/frontend/gpex_dvfs.c
           grep -Fq 'gpexbe_clock_is_rate_enabled(i)' drivers/gpu/arm/exynos/frontend/gpex_clock.c
           grep -Fq 'Skipping GPU governor row without a matched CAL OPP' drivers/gpu/arm/exynos/frontend/gpex_dvfs.c
           grep -Fq 'ret = gpex_clock_update_config_data_from_dt();' drivers/gpu/arm/exynos/frontend/gpex_clock.c

@@ -18,6 +18,7 @@
  * http://www.gnu.org/licenses/gpl-2.0.html.
  */
 
+#include <linux/kernel.h>
 #include <linux/slab.h>
 
 #include <gpex_clock.h>
@@ -197,6 +198,10 @@ static int gpex_clock_update_config_data_from_dt(void)
 		ret = -EINVAL;
 		goto err;
 	}
+
+	for (i = 0; i < clk_info.table_size; i++)
+		GPU_LOG(MALI_EXYNOS_INFO, "GPU accepted OPP[%d]: %d kHz\n",
+			i, clk_info.table[i].clock);
 
 	if (actual_min_clock != requested_min_clock)
 		GPU_LOG(MALI_EXYNOS_WARNING,

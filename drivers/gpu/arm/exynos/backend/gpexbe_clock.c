@@ -60,7 +60,7 @@ int gpexbe_clock_get_rate_asv_table(struct freq_volt *fv_array, int level_num)
 	ret = cal_dfs_get_rate_asv_table(cal_id, rate_volt);
 	if (ret != level_num) {
 		GPU_LOG(MALI_EXYNOS_ERROR,
-			"CAL returned an incomplete GPU rate/voltage table (%d/%d)\\n",
+			"CAL returned an incomplete GPU rate/voltage table (%d/%d)\n",
 			ret, level_num);
 		return -EINVAL;
 	}
