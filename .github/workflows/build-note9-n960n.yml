@@ -9,17 +9,16 @@ on:
         options: ["y", "n"]
         default: "y"
         required: true
-      selinux:
-        description: "SELinux mode (2 = Enforcing, 1 = Permissive)"
-        type: choice
-        options: ["2", "1"]
-        default: "2"
-        required: true
   push:
     branches:
       - 'duhan-(4.9.337)'
     paths:
       - 'drivers/cpufreq/exynos-acme.c'
+      - 'drivers/soc/samsung/cal-if/vclk.c'
+      - 'kernel/sched/cpufreq_schedutil.c'
+      - 'drivers/gpu/arm/exynos/backend/gpexbe_clock.c'
+      - 'drivers/gpu/arm/exynos/include/gpexbe_clock.h'
+      - 'drivers/gpu/arm/exynos/frontend/gpex_clock.c'
       - 'arch/arm64/boot/dts/exynos/exynos9810-crownlte_kor_26.dts'
       - 'arch/arm64/configs/apollo_defconfig'
       - 'drivers/input/Makefile'
@@ -38,7 +37,7 @@ jobs:
       CLANG_DIR_NAME: clang-18.0.1-r522817
       CLANG_URL: https://android.googlesource.com/platform/prebuilts/clang/host/linux-x86/+archive/refs/heads/llvm-r522817/clang-r522817.tar.gz
       KSU_MODE: ${{ inputs.ksu || 'y' }}
-      SELINUX_MODE: ${{ inputs.selinux || '2' }}
+      SELINUX_MODE: "2"
 
     steps:
       - name: Checkout kernel source
@@ -59,6 +58,10 @@ jobs:
           ! grep -Fq 'CONFIG_SEC_INPUT_BOOSTER=y' arch/arm64/configs/apollo_defconfig
           grep -Fq 'obj-$(CONFIG_SEC_INPUT_BOOSTER)' drivers/input/Makefile
           ! grep -Fq 'obj-$(CONFIG_ARCH_EXYNOS)' drivers/input/Makefile
+          grep -Fq 'ECT/CAL floor' drivers/soc/samsung/cal-if/vclk.c
+          grep -Fq 'Descend through one driver-supported OPP at a time' kernel/sched/cpufreq_schedutil.c
+          grep -Fq 'gpexbe_clock_get_min_freq' drivers/gpu/arm/exynos/backend/gpexbe_clock.c
+          grep -Fq 'SELINUX_MODE: "2"' .github/workflows/build-note9-n960n.yml
           bash -n apollo.sh
 
       - name: Install build dependencies
