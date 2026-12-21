@@ -776,6 +776,11 @@ static struct ect_voltage_table *get_max_min_freq_lv(struct ect_voltage_domain *
 		asv_table_ver = table->table_version;
 	}
 
+	/*
+	 * ASV enables a contiguous range in the descending frequency table.
+	 * Keep only the first contiguous enabled range; do not bridge disabled
+	 * rows when calculating the usable minimum and maximum.
+	 */
 	*max_lv = -1;
 	*min_lv = -1;
 	for (i = 0; i < domain->num_of_level; i++) {
@@ -783,6 +788,8 @@ static struct ect_voltage_table *get_max_min_freq_lv(struct ect_voltage_domain *
 			if (*max_lv < 0)
 				*max_lv = i;
 			*min_lv = i;
+		} else if (*max_lv >= 0) {
+			break;
 		}
 	}
 
