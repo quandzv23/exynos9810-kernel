@@ -1,6 +1,25 @@
 name: Build Note9 N960N Battery-Saving Kernel
 
 on:
+  push:
+    branches:
+      - 'duhan-(4.9.337)'
+    paths:
+      - 'drivers/cpufreq/exynos-acme.c'
+      - 'drivers/soc/samsung/cal-if/vclk.c'
+      - 'drivers/soc/samsung/cal-if/cal-if.c'
+      - 'drivers/soc/samsung/cal-if/vclk.h'
+      - 'include/soc/samsung/cal-if.h'
+      - 'kernel/sched/cpufreq_schedutil.c'
+      - 'drivers/gpu/arm/exynos/backend/gpexbe_clock.c'
+      - 'drivers/gpu/arm/exynos/include/gpexbe_clock.h'
+      - 'drivers/gpu/arm/exynos/frontend/gpex_clock.c'
+      - 'drivers/gpu/arm/exynos/frontend/gpex_platform.c'
+      - 'arch/arm64/boot/dts/exynos/exynos9810-crownlte_kor_26.dts'
+      - 'arch/arm64/configs/apollo_defconfig'
+      - 'drivers/input/Makefile'
+      - 'apollo.sh'
+      - '.github/workflows/build-note9-n960n.yml'
   workflow_dispatch:
     inputs:
       ksu:
@@ -9,21 +28,6 @@ on:
         options: ["y", "n"]
         default: "y"
         required: true
-  push:
-    branches:
-      - 'duhan-(4.9.337)'
-    paths:
-      - 'drivers/cpufreq/exynos-acme.c'
-      - 'drivers/soc/samsung/cal-if/**'
-      - 'include/soc/samsung/cal-if.h'
-      - 'drivers/gpu/arm/exynos/backend/gpexbe_clock.c'
-      - 'drivers/gpu/arm/exynos/frontend/gpex_clock.c'
-      - 'arch/arm64/boot/dts/exynos/exynos9810-crownlte_kor_26.dts'
-      - 'arch/arm64/configs/apollo_defconfig'
-      - 'drivers/input/Makefile'
-      - 'kernel/sched/cpufreq_schedutil.c'
-      - 'apollo.sh'
-      - '.github/workflows/build-note9-n960n.yml'
 concurrency:
   group: note9-n960n-battery-saving
   cancel-in-progress: true
@@ -53,27 +57,51 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          DTS=arch/arm64/boot/dts/exynos/exynos9810-crownlte_kor_26.dts
+
+          # CPU: requested low floor, silicon ECT enabled flags, paired CAL/ASV OPPs.
           grep -Fq 'unsigned long arg_cpu_min_c1 = 100000;' drivers/cpufreq/exynos-acme.c
           grep -Fq 'unsigned long arg_cpu_min_c2 = 100000;' drivers/cpufreq/exynos-acme.c
-          grep -Fq 'gpu_min_clock = <0x186a0>;' arch/arm64/boot/dts/exynos/exynos9810-crownlte_kor_26.dts
-          test "$(grep -Fc 'min-freq = <0x186a0>;' arch/arm64/boot/dts/exynos/exynos9810-crownlte_kor_26.dts)" -eq 2
+          grep -Fq 'cal_dfs_get_rate_asv_table(domain->cal_id, table)' drivers/cpufreq/exynos-acme.c
+          grep -Fq 'cal_dfs_get_rate_enable_table(domain->cal_id' drivers/cpufreq/exynos-acme.c
+          grep -Fq '!level_en_table[index]' drivers/cpufreq/exynos-acme.c
+          grep -Fq 'accepted %u OPPs, usable range' drivers/cpufreq/exynos-acme.c
+          grep -Fq 'max = min(max, domain->max_freq);' drivers/cpufreq/exynos-acme.c
+          grep -Fq 'invalid constrained range' drivers/cpufreq/exynos-acme.c
+
+          # CAL: keep ECT enabled OPP bounds and ASV limits consistent.
+          grep -Fq 'vclk_get_rate_enable_table' drivers/soc/samsung/cal-if/vclk.c
+          grep -Fq 'cal_dfs_get_rate_enable_table' drivers/soc/samsung/cal-if/cal-if.c
+          grep -Fq 'vclk->min_freq = max(vclk->min_freq, asv_min_freq);' drivers/soc/samsung/cal-if/vclk.c
+          grep -Fq 'min(vclk->max_freq, asv_max_freq)' drivers/soc/samsung/cal-if/vclk.c
+          grep -Fq 'enabled OPP bounds' drivers/soc/samsung/cal-if/vclk.c
+          grep -Fq 'cal_dfs_get_rate_enable_table' include/soc/samsung/cal-if.h
+
+          # GPU: filter ECT-disabled rows and intersect CAL/ASV with the DT table.
+          grep -Fq 'cal_dfs_get_rate_enable_table(cal_id, level_enabled)' drivers/gpu/arm/exynos/backend/gpexbe_clock.c
+          grep -Fq 'fv_array[i].freq = 0;' drivers/gpu/arm/exynos/backend/gpexbe_clock.c
+          grep -Fq 'ret != asv_lv_num' drivers/gpu/arm/exynos/frontend/gpex_clock.c
+          grep -Fq 'actual_max_clock' drivers/gpu/arm/exynos/frontend/gpex_clock.c
+          grep -Fq 'ret = gpex_clock_update_config_data_from_dt();' drivers/gpu/arm/exynos/frontend/gpex_clock.c
+          grep -Fq 'ret = gpexbe_clock_init();' drivers/gpu/arm/exynos/frontend/gpex_platform.c
+          grep -Fq 'ret = gpex_clock_init(dev);' drivers/gpu/arm/exynos/frontend/gpex_platform.c
+
+          # GPU and CPU policy tables must retain real hardware OPPs only.
+          grep -Fq 'gpu_min_clock = <0x186a0>;' "$DTS"
+          grep -Fq 'gpu_dvfs_table_size = <0x6 0x7>;' "$DTS"
+          grep -Fq 'Descend through one driver-supported OPP at a time' kernel/sched/cpufreq_schedutil.c
+          grep -Fq 'CPUFREQ_RELATION_H);' kernel/sched/cpufreq_schedutil.c
+          test "$(grep -Fc 'min-freq = <0x186a0>;' "$DTS")" -eq 2
+
+          # Keep Input Booster disabled and SELinux enforcing in this build.
           grep -Fq '# CONFIG_SEC_INPUT_BOOSTER is not set' arch/arm64/configs/apollo_defconfig
           ! grep -Fq 'CONFIG_SEC_INPUT_BOOSTER=y' arch/arm64/configs/apollo_defconfig
           grep -Fq 'obj-$(CONFIG_SEC_INPUT_BOOSTER)' drivers/input/Makefile
           ! grep -Fq 'obj-$(CONFIG_ARCH_EXYNOS)' drivers/input/Makefile
-          grep -Fq 'lowest enabled OPP' drivers/soc/samsung/cal-if/vclk.c
-          grep -Fq 'vclk_get_rate_enable_table' drivers/soc/samsung/cal-if/vclk.c
-          grep -Fq 'cal_dfs_get_rate_enable_table' drivers/soc/samsung/cal-if/cal-if.c
-          grep -Fq '!level_en_table[index] || !frequency || !voltage' drivers/cpufreq/exynos-acme.c
-          grep -Fq 'level_en_count = cal_dfs_get_rate_enable_table(domain->cal_id,' drivers/cpufreq/exynos-acme.c
-          grep -Fq 'max = min(max, domain->max_freq);' drivers/cpufreq/exynos-acme.c
-          grep -Fq 'accepted %u OPPs, usable range %u-%u kHz' drivers/cpufreq/exynos-acme.c
-          grep -Fq 'enable_count = cal_dfs_get_rate_enable_table(cal_id, level_enabled);' drivers/gpu/arm/exynos/backend/gpexbe_clock.c
-          grep -Fq 'if (level_enabled[i])' drivers/gpu/arm/exynos/backend/gpexbe_clock.c
-          grep -Fq 'GPU OPP table: requested min' drivers/gpu/arm/exynos/frontend/gpex_clock.c
-          grep -Fq 'Descend through one driver-supported OPP at a time' kernel/sched/cpufreq_schedutil.c
-          grep -Fq 'CPUFREQ_RELATION_H);' kernel/sched/cpufreq_schedutil.c
-          grep -Fq 'gpexbe_clock_get_min_freq' drivers/gpu/arm/exynos/backend/gpexbe_clock.c
+          grep -Fq 'CONFIG_SECURITY_SELINUX=y' arch/arm64/configs/exynos9810_defconfig
+          grep -Fq 'CONFIG_DEFAULT_SECURITY_SELINUX=y' arch/arm64/configs/exynos9810_defconfig
+          ! grep -Fq 'CONFIG_ALWAYS_PERMISSIVE=y' arch/arm64/configs/apollo_defconfig
+          grep -Fq 'CR_SELINUX="2"' apollo.sh
           grep -Fq 'SELINUX_MODE: "2"' .github/workflows/build-note9-n960n.yml
           bash -n apollo.sh
 
