@@ -525,6 +525,7 @@ static int vclk_get_dfs_info(struct vclk *vclk)
 	 * be present for diagnostics but explicitly disabled (level_en = 0).
 	 */
 	if (vclk->num_rates > 0) {
+		unsigned int requested_min_freq = vclk->min_freq;
 		unsigned int cal_min_freq = dvfs_domain->min_frequency;
 		unsigned int lowest_level_freq = 0;
 		unsigned int lowest_enabled_freq = 0;
@@ -548,11 +549,13 @@ static int vclk_get_dfs_info(struct vclk *vclk)
 				vclk->name, cal_min_freq);
 		}
 
-		if (vclk->min_freq < cal_min_freq) {
-			pr_info("%s: requested minimum %u kHz is below ECT/CAL floor; using %u kHz\n",
-				vclk->name, vclk->min_freq, cal_min_freq);
+		if (vclk->min_freq < cal_min_freq)
 			vclk->min_freq = cal_min_freq;
-		}
+
+		pr_info("%s: requested min %u kHz, ECT domain min %u kHz, lowest enabled OPP %u kHz, effective min %u kHz\n",
+			vclk->name, requested_min_freq, dvfs_domain->min_frequency,
+			lowest_enabled_freq ? lowest_enabled_freq : lowest_level_freq,
+			vclk->min_freq);
 	}
 
 	vclk->boot_freq = 0;
