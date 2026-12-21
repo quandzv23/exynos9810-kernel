@@ -114,7 +114,7 @@ jobs:
         run: |
           set -euo pipefail
           chmod +x apollo.sh Apollo/A.I.K/*.sh
-          printf '%s\\n' 6 3 "${SELINUX_MODE}" "${KSU_MODE}" y | bash apollo.sh 2>&1 | tee build.log
+          printf '%s\n' 6 3 "${SELINUX_MODE}" "${KSU_MODE}" y | bash apollo.sh 2>&1 | tee build.log
           IMG="$(find Apollo/Product -maxdepth 1 -type f -name '*.img' -print -quit)"
           test -n "$IMG"
           test -s "$IMG"
@@ -170,7 +170,7 @@ jobs:
 
               '''
           script, count = re.subn(
-              r'ui_print "Detecting device\\.\\.\\."\\n.*?(?=ui_print "- Installing DS-ACK-V1 Kernel")',
+              r'ui_print "Detecting device\.\.\."\n.*?(?=ui_print "- Installing DS-ACK-V1 Kernel")',
               lambda _: block,
               script,
               count=1,
@@ -179,7 +179,7 @@ jobs:
           if count != 1:
               raise SystemExit("Could not locate installer device-selection block")
           script = script.replace("fkv", name)
-          with open(path, "w", encoding="utf-8", newline="\\n") as f:
+          with open(path, "w", encoding="utf-8") as f:
               f.write(script)
           PY
 
