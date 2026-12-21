@@ -43,17 +43,17 @@ int gpexbe_clock_get_level_num(void)
 int gpexbe_clock_get_rate_asv_table(struct freq_volt *fv_array, int level_num)
 {
 	int i;
-	int ret = 0;
+	int ret;
 	struct dvfs_rate_volt rate_volt[48];
 
+	if (!fv_array || level_num <= 0 || level_num > ARRAY_SIZE(rate_volt))
+		return -EINVAL;
+
 	ret = cal_dfs_get_rate_asv_table(cal_id, rate_volt);
+	if (ret <= 0 || ret != level_num)
+		return ret < 0 ? ret : -EINVAL;
 
-	if (!ret) {
-		/* TODO: print error. Also remove this size limit by using dynamic alloc */
-		return ret;
-	}
-
-	for (i = 0; i < level_num; i++) {
+	for (i = 0; i < ret; i++) {
 		fv_array[i].freq = rate_volt[i].rate;
 		fv_array[i].volt = rate_volt[i].volt;
 	}
