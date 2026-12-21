@@ -1,6 +1,29 @@
 name: Build Note9 N960N Battery-Saving Kernel
 
 on:
+  push:
+    branches:
+      - 'duhan-(4.9.337)'
+    paths:
+      - 'drivers/cpufreq/exynos-acme.c'
+      - 'drivers/soc/samsung/cal-if/vclk.c'
+      - 'drivers/soc/samsung/cal-if/cal-if.c'
+      - 'drivers/soc/samsung/cal-if/fvmap.c'
+      - 'drivers/soc/samsung/cal-if/fvmap.h'
+      - 'drivers/soc/samsung/cal-if/vclk.h'
+      - 'include/soc/samsung/cal-if.h'
+      - 'kernel/sched/cpufreq_schedutil.c'
+      - 'drivers/gpu/arm/exynos/backend/gpexbe_clock.c'
+      - 'drivers/gpu/arm/exynos/include/gpexbe_clock.h'
+      - 'drivers/gpu/arm/exynos/frontend/gpex_clock.c'
+      - 'drivers/gpu/arm/exynos/frontend/gpex_dvfs.c'
+      - 'drivers/gpu/arm/exynos/frontend/gpu_dvfs_governor.c'
+      - 'drivers/gpu/arm/exynos/frontend/gpex_platform.c'
+      - 'arch/arm64/boot/dts/exynos/exynos9810-crownlte_kor_26.dts'
+      - 'arch/arm64/configs/apollo_defconfig'
+      - 'drivers/input/Makefile'
+      - 'apollo.sh'
+      - '.github/workflows/build-note9-n960n.yml'
   workflow_dispatch:
     inputs:
       ksu:
