@@ -528,23 +528,40 @@ static int vclk_get_dfs_info(struct vclk *vclk)
 	if (gen_block) {
 		sprintf(buf, "MINMAX_%s", vclk->name);
 		minmax = ect_gen_param_get_table(gen_block, buf);
-		if (minmax != NULL) {
+		if (minmax && minmax->num_of_col >= MINMAX_COL) {
 			for (i = 0; i < minmax->num_of_row; i++) {
-				minmax_table = &minmax->parameter[minmax->num_of_col * i];
-				if (minmax_table[0] == asv_table_ver)
+				unsigned int *candidate =
+					&minmax->parameter[minmax->num_of_col * i];
+
+				if (candidate[0] == asv_table_ver) {
+					minmax_table = candidate;
 					break;
+				}
 			}
 		}
 
+		if (minmax && !minmax_table)
+			pr_warn("%s: no MINMAX row for ASV version %u; using DVFS/ASV limits\n",
+				vclk->name, asv_table_ver);
+
 		sprintf(buf, "OFFSET_%s", vclk->name);
 		offset = ect_gen_param_get_table(gen_block, buf);
-		if (offset != NULL) {
+		if (offset && offset->num_of_col >= 2 + dvfs_domain->num_of_clock) {
 			for (i = 0; i < offset->num_of_row; i++) {
-				offset_table = &offset->parameter[offset->num_of_col * i];
-				if ((offset_table[0] == main_rev) && (offset_table[1] == sub_rev))
+				unsigned int *candidate =
+					&offset->parameter[offset->num_of_col * i];
+
+				if (candidate[0] == main_rev &&
+				    candidate[1] == sub_rev) {
+					offset_table = candidate;
 					break;
+				}
 			}
 		}
+
+		if (offset && !offset_table)
+			pr_warn("%s: no OFFSET row for revision %u.%u; using unshifted SFR addresses\n",
+				vclk->name, main_rev, sub_rev);
 	}
 
 	vclk->num_rates = dvfs_domain->num_of_level;
@@ -714,41 +731,58 @@ err_nomem1:
 	return ret;
 }
 
-static struct ect_voltage_table *get_max_min_freq_lv(struct ect_voltage_domain *domain, unsigned int version, int *max_lv, int *min_lv)
+static struct ect_voltage_table *get_max_min_freq_lv(struct ect_voltage_domain *domain,
+								 unsigned int version,
+								 int *max_lv, int *min_lv)
 {
 	int i;
+	int best_index = -1;
 	unsigned int max_asv_version = 0;
 	struct ect_voltage_table *table = NULL;
 
+	if (!domain || !max_lv || !min_lv ||
+	    !domain->table_list || !domain->num_of_table) {
+		if (max_lv)
+			*max_lv = -1;
+		if (min_lv)
+			*min_lv = -1;
+		return NULL;
+	}
+
 	for (i = 0; i < domain->num_of_table; i++) {
-		table = &domain->table_list[i];
-		if (version == table->table_version)
+		unsigned int table_version = domain->table_list[i].table_version;
+
+		if (version == table_version) {
+			best_index = i;
 			break;
+		}
 
-		if (table->table_version > max_asv_version)
-			max_asv_version = table->table_version;
+		if (best_index < 0 || table_version > max_asv_version) {
+			max_asv_version = table_version;
+			best_index = i;
+		}
 	}
 
-	if (i == domain->num_of_table) {
-		pr_err("There is no voltage table, force change %d to %d\n",
-			asv_table_ver, max_asv_version);
-		asv_table_ver = max_asv_version;
-	}
-
-	if (!table) {
+	if (best_index < 0) {
 		*max_lv = -1;
 		*min_lv = -1;
 		return NULL;
 	}
 
+	table = &domain->table_list[best_index];
+	if (table->table_version != version) {
+		pr_warn("No ASV voltage table version %u; falling back to highest available version %u\n",
+			version, table->table_version);
+		asv_table_ver = table->table_version;
+	}
+
 	*max_lv = -1;
-	*min_lv = domain->num_of_level - 1;
+	*min_lv = -1;
 	for (i = 0; i < domain->num_of_level; i++) {
-		if (*max_lv == -1 && table->level_en[i])
-			*max_lv = i;
-		if (*max_lv != -1 && !table->level_en[i]) {
-			*min_lv = i - 1;
-			break;
+		if (table->level_en[i]) {
+			if (*max_lv < 0)
+				*max_lv = i;
+			*min_lv = i;
 		}
 	}
 
@@ -778,8 +812,21 @@ static int vclk_get_asv_info(struct vclk *vclk)
 	if (gen_block) {
 		sprintf(buf, "MINMAX_%s", vclk->name);
 		minmax = ect_gen_param_get_table(gen_block, buf);
-		if (minmax != NULL)
-			goto minmax_skip;
+		if (minmax && minmax->num_of_col >= MINMAX_COL) {
+			int i;
+
+			for (i = 0; i < minmax->num_of_row; i++) {
+				unsigned int *candidate =
+					&minmax->parameter[minmax->num_of_col * i];
+
+				if (candidate[0] == asv_table_ver)
+					goto minmax_skip;
+			}
+		}
+
+		if (minmax)
+			pr_warn("%s: no matching MINMAX row for ASV version %u; applying ASV limits\n",
+				vclk->name, asv_table_ver);
 	}
 
 	table = get_max_min_freq_lv(domain, asv_table_ver, &max_lv, &min_lv);
