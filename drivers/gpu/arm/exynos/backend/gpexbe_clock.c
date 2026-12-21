@@ -18,6 +18,9 @@
  * http://www.gnu.org/licenses/gpl-2.0.html.
  */
 
+#include <linux/errno.h>
+#include <linux/kernel.h>
+
 #include <soc/samsung/cal-if.h>
 
 #include <gpexbe_devicetree.h>
