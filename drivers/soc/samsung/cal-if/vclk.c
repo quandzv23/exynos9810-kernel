@@ -678,13 +678,15 @@ static int vclk_get_dfs_info(struct vclk *vclk)
 	vclk->resume_freq = 0;
 
 	if (minmax_table != NULL) {
-		for (i = 0; i <  vclk->num_rates; i++) {
-			if (vclk->lut[i].rate == minmax_table[MINMAX_BOOT_FREQ] * 1000)
+		for (i = 0; i < vclk->num_rates; i++) {
+			if (vclk_rate_is_enabled(vclk, vclk->lut[i].rate) &&
+			    vclk->lut[i].rate == minmax_table[MINMAX_BOOT_FREQ] * 1000)
 				vclk->boot_freq = vclk->lut[i].rate;
 		}
 
 		for (i = 0; i < vclk->num_rates; i++) {
-			if (vclk->lut[i].rate == minmax_table[MINMAX_RESUME_FREQ] * 1000)
+			if (vclk_rate_is_enabled(vclk, vclk->lut[i].rate) &&
+			    vclk->lut[i].rate == minmax_table[MINMAX_RESUME_FREQ] * 1000)
 				vclk->resume_freq = vclk->lut[i].rate;
 		}
 	} else{
