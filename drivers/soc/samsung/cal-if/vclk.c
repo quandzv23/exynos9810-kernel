@@ -14,12 +14,55 @@ unsigned int asv_table_ver = 0;
 unsigned int main_rev;
 unsigned int sub_rev;
 
+static bool vclk_rate_is_usable(struct vclk *vclk, unsigned int rate)
+{
+	void *dvfs_block;
+	struct ect_dvfs_domain *dvfs_domain;
+	bool has_enabled_level = false;
+	int i;
+
+	if (!vclk || !rate)
+		return false;
+
+	dvfs_block = ect_get_block("DVFS");
+	if (!dvfs_block)
+		return true;
+
+	dvfs_domain = ect_dvfs_get_domain(dvfs_block, vclk->name);
+	if (!dvfs_domain || !dvfs_domain->list_level ||
+	    dvfs_domain->num_of_level <= 0)
+		return true;
+
+	if ((vclk->min_freq && rate < vclk->min_freq) ||
+	    (vclk->max_freq && rate > vclk->max_freq))
+		return false;
+
+	for (i = 0; i < dvfs_domain->num_of_level; i++) {
+		if (dvfs_domain->list_level[i].level_en) {
+			has_enabled_level = true;
+			break;
+		}
+	}
+
+	/* Older ECT data may not provide usable enable flags; keep its OPPs. */
+	if (!has_enabled_level)
+		return true;
+
+	for (i = 0; i < dvfs_domain->num_of_level; i++) {
+		if (dvfs_domain->list_level[i].level == rate)
+			return !!dvfs_domain->list_level[i].level_en;
+	}
+
+	return false;
+}
+
 static struct vclk_lut *get_lut(struct vclk *vclk, unsigned int rate)
 {
 	int i;
 
 	for (i = 0; i < vclk->num_rates; i++)
-		if (rate >= vclk->lut[i].rate)
+		if (rate >= vclk->lut[i].rate &&
+		    vclk_rate_is_usable(vclk, vclk->lut[i].rate))
 			break;
 
 	if (i == vclk->num_rates)
@@ -345,8 +388,13 @@ int vclk_get_rate_table(unsigned int id, unsigned long *table)
 	if (!vclk || !IS_VCLK(vclk->id))
 		return 0;
 	if (vclk->lut) {
+		/*
+		 * Preserve ECT row indices so the ASV voltage table stays aligned.
+		 * A zero entry is treated as an unavailable CPU/GPU OPP by callers.
+		 */
 		for (i = 0; i < vclk->num_rates; i++)
-			table[i] = vclk->lut[i].rate;
+			table[i] = vclk_rate_is_usable(vclk, vclk->lut[i].rate) ?
+				vclk->lut[i].rate : 0;
 		nums = vclk->num_rates;
 	}
 
@@ -561,42 +609,88 @@ static int vclk_get_dfs_info(struct vclk *vclk)
 	}
 
 	/*
-	 * Never undercut the minimum declared by the DVFS ECT domain.
-	 * Prefer the lowest OPP marked enabled by ECT; some table rows may
-	 * be present for diagnostics but explicitly disabled (level_en = 0).
+	 * Select real, enabled OPPs inside both the requested and ECT limits.
+	 * The resulting bounds are actual LUT entries, not arbitrary kHz values.
 	 */
 	if (vclk->num_rates > 0) {
 		unsigned int requested_min_freq = vclk->min_freq;
-		unsigned int cal_min_freq = dvfs_domain->min_frequency;
+		unsigned int requested_max_freq = vclk->max_freq;
+		unsigned int min_limit = max(requested_min_freq,
+					     dvfs_domain->min_frequency);
+		unsigned int max_limit = requested_max_freq;
 		unsigned int lowest_level_freq = 0;
+		unsigned int highest_level_freq = 0;
 		unsigned int lowest_enabled_freq = 0;
+		unsigned int highest_enabled_freq = 0;
+		unsigned int effective_min_freq = 0;
+		unsigned int effective_max_freq = 0;
+		bool has_enabled_levels = false;
 
 		for (i = 0; i < vclk->num_rates; i++) {
 			unsigned int level_freq = dvfs_domain->list_level[i].level;
 
 			if (!lowest_level_freq || level_freq < lowest_level_freq)
 				lowest_level_freq = level_freq;
+			if (level_freq > highest_level_freq)
+				highest_level_freq = level_freq;
 
-			if (dvfs_domain->list_level[i].level_en &&
-			    (!lowest_enabled_freq || level_freq < lowest_enabled_freq))
-				lowest_enabled_freq = level_freq;
+			if (dvfs_domain->list_level[i].level_en) {
+				has_enabled_levels = true;
+				if (!lowest_enabled_freq ||
+				    level_freq < lowest_enabled_freq)
+					lowest_enabled_freq = level_freq;
+				if (level_freq > highest_enabled_freq)
+					highest_enabled_freq = level_freq;
+			}
 		}
 
-		if (lowest_enabled_freq)
-			cal_min_freq = max(cal_min_freq, lowest_enabled_freq);
-		else {
-			cal_min_freq = max(cal_min_freq, lowest_level_freq);
-			pr_warn("%s: ECT has no enabled-level flags; using the lowest ECT row and domain floor (%u kHz)\n",
-				vclk->name, cal_min_freq);
+		if (dvfs_domain->max_frequency)
+			max_limit = max_limit ?
+				min(max_limit, dvfs_domain->max_frequency) :
+				dvfs_domain->max_frequency;
+		if (!min_limit)
+			min_limit = lowest_level_freq;
+		if (!max_limit)
+			max_limit = highest_level_freq;
+
+		if (!has_enabled_levels)
+			pr_warn("%s: ECT has no enabled-level flags; falling back to its complete OPP list
+",
+				vclk->name);
+
+		for (i = 0; i < vclk->num_rates; i++) {
+			unsigned int level_freq = dvfs_domain->list_level[i].level;
+
+			if (has_enabled_levels &&
+			    !dvfs_domain->list_level[i].level_en)
+				continue;
+			if (level_freq < min_limit || level_freq > max_limit)
+				continue;
+
+			if (!effective_min_freq || level_freq < effective_min_freq)
+				effective_min_freq = level_freq;
+			if (level_freq > effective_max_freq)
+				effective_max_freq = level_freq;
 		}
 
-		if (vclk->min_freq < cal_min_freq)
-			vclk->min_freq = cal_min_freq;
+		if (!effective_min_freq || !effective_max_freq ||
+		    effective_min_freq > effective_max_freq) {
+			pr_err("%s: no enabled ECT OPP in requested range %u-%u kHz (ECT limits %u-%u kHz)\n",
+				vclk->name, min_limit, max_limit,
+				dvfs_domain->min_frequency,
+				dvfs_domain->max_frequency);
+			ret = -EVCLKINVAL;
+			goto err_nomem2;
+		}
 
-		pr_info("%s: requested min %u kHz, ECT domain min %u kHz, lowest enabled OPP %u kHz, effective min %u kHz\n",
-			vclk->name, requested_min_freq, dvfs_domain->min_frequency,
-			lowest_enabled_freq ? lowest_enabled_freq : lowest_level_freq,
-			vclk->min_freq);
+		vclk->min_freq = effective_min_freq;
+		vclk->max_freq = effective_max_freq;
+
+		pr_info("%s: requested range %u-%u kHz, ECT limits %u-%u kHz, enabled OPP range %u-%u kHz (%s)\n",
+			vclk->name, requested_min_freq, requested_max_freq,
+			dvfs_domain->min_frequency, dvfs_domain->max_frequency,
+			vclk->min_freq, vclk->max_freq,
+			has_enabled_levels ? "level_en filtered" : "ECT fallback");
 	}
 
 	vclk->boot_freq = 0;
@@ -604,12 +698,14 @@ static int vclk_get_dfs_info(struct vclk *vclk)
 
 	if (minmax_table != NULL) {
 		for (i = 0; i <  vclk->num_rates; i++) {
-			if (vclk->lut[i].rate == minmax_table[MINMAX_BOOT_FREQ] * 1000)
+			if (vclk_rate_is_usable(vclk, vclk->lut[i].rate) &&
+			    vclk->lut[i].rate == minmax_table[MINMAX_BOOT_FREQ] * 1000)
 				vclk->boot_freq = vclk->lut[i].rate;
 		}
 
 		for (i = 0; i < vclk->num_rates; i++) {
-			if (vclk->lut[i].rate == minmax_table[MINMAX_RESUME_FREQ] * 1000)
+			if (vclk_rate_is_usable(vclk, vclk->lut[i].rate) &&
+			    vclk->lut[i].rate == minmax_table[MINMAX_RESUME_FREQ] * 1000)
 				vclk->resume_freq = vclk->lut[i].rate;
 		}
 	} else{
