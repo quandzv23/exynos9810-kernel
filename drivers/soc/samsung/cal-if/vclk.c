@@ -416,7 +416,9 @@ int vclk_get_rate_enable_table(unsigned int id, int *table)
 		return -EVCLKNOENT;
 
 	dvfs_domain = ect_dvfs_get_domain(dvfs_block, vclk->name);
-	if (!dvfs_domain || dvfs_domain->num_of_level != vclk->num_rates)
+	if (!dvfs_domain || dvfs_domain->num_of_level <= 0 ||
+	    (unsigned int)dvfs_domain->num_of_level != vclk->num_rates ||
+	    !dvfs_domain->list_level)
 		return -EVCLKINVAL;
 
 	for (i = 0; i < dvfs_domain->num_of_level; i++) {
@@ -425,7 +427,7 @@ int vclk_get_rate_enable_table(unsigned int id, int *table)
 	}
 
 	if (!enabled_count) {
-		pr_warn("%s: ECT has no enabled OPP flags; retaining all %d CAL levels\n",
+		pr_warn("%s: ECT has no enabled OPP flags; retaining all %u CAL levels\n",
 			vclk->name, vclk->num_rates);
 		for (i = 0; i < dvfs_domain->num_of_level; i++)
 			table[i] = 1;

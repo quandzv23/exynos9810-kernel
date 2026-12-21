@@ -9,6 +9,21 @@ on:
         options: ["y", "n"]
         default: "y"
         required: true
+  push:
+    branches:
+      - 'duhan-(4.9.337)'
+    paths:
+      - 'drivers/cpufreq/exynos-acme.c'
+      - 'drivers/soc/samsung/cal-if/**'
+      - 'include/soc/samsung/cal-if.h'
+      - 'drivers/gpu/arm/exynos/backend/gpexbe_clock.c'
+      - 'drivers/gpu/arm/exynos/frontend/gpex_clock.c'
+      - 'arch/arm64/boot/dts/exynos/exynos9810-crownlte_kor_26.dts'
+      - 'arch/arm64/configs/apollo_defconfig'
+      - 'drivers/input/Makefile'
+      - 'kernel/sched/cpufreq_schedutil.c'
+      - 'apollo.sh'
+      - '.github/workflows/build-note9-n960n.yml'
 concurrency:
   group: note9-n960n-battery-saving
   cancel-in-progress: true
@@ -49,9 +64,13 @@ jobs:
           grep -Fq 'lowest enabled OPP' drivers/soc/samsung/cal-if/vclk.c
           grep -Fq 'vclk_get_rate_enable_table' drivers/soc/samsung/cal-if/vclk.c
           grep -Fq 'cal_dfs_get_rate_enable_table' drivers/soc/samsung/cal-if/cal-if.c
-          grep -Fq 'if (!level_en_table[index])' drivers/cpufreq/exynos-acme.c
-          grep -Fq 'policy->max = min_t(unsigned int, max, domain->max_freq);' drivers/cpufreq/exynos-acme.c
-          grep -Fq 'effective min %u kHz exceeds max %u kHz' drivers/cpufreq/exynos-acme.c
+          grep -Fq '!level_en_table[index] || !frequency || !voltage' drivers/cpufreq/exynos-acme.c
+          grep -Fq 'level_en_count = cal_dfs_get_rate_enable_table(domain->cal_id,' drivers/cpufreq/exynos-acme.c
+          grep -Fq 'max = min(max, domain->max_freq);' drivers/cpufreq/exynos-acme.c
+          grep -Fq 'accepted %u OPPs, usable range %u-%u kHz' drivers/cpufreq/exynos-acme.c
+          grep -Fq 'enable_count = cal_dfs_get_rate_enable_table(cal_id, level_enabled);' drivers/gpu/arm/exynos/backend/gpexbe_clock.c
+          grep -Fq 'if (level_enabled[i])' drivers/gpu/arm/exynos/backend/gpexbe_clock.c
+          grep -Fq 'GPU OPP table: requested min' drivers/gpu/arm/exynos/frontend/gpex_clock.c
           grep -Fq 'Descend through one driver-supported OPP at a time' kernel/sched/cpufreq_schedutil.c
           grep -Fq 'CPUFREQ_RELATION_H);' kernel/sched/cpufreq_schedutil.c
           grep -Fq 'gpexbe_clock_get_min_freq' drivers/gpu/arm/exynos/backend/gpexbe_clock.c
