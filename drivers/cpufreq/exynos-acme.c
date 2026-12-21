@@ -1231,15 +1231,23 @@ static __init int init_domain(struct exynos_cpufreq_domain *domain,
 	#endif
 
 	if (domain->id == 0) {
+		unsigned int cal_min_freq = cal_dfs_get_min_freq(domain->cal_id);
+
 		domain->max_usable_freq = arg_cpu_max_c1;
 		domain->max_freq = arg_cpu_max_c1;
-		domain->min_usable_freq = arg_cpu_min_c1;
-		domain->min_freq = arg_cpu_min_c1;
+		domain->min_usable_freq = max(arg_cpu_min_c1, cal_min_freq);
+		domain->min_freq = domain->min_usable_freq;
+		pr_info("CPUFREQ LITTLE: requested min %lu kHz, CAL floor %u kHz, effective min %u kHz\n",
+			arg_cpu_min_c1, cal_min_freq, domain->min_freq);
 	} else if (domain->id == 1) {
+		unsigned int cal_min_freq = cal_dfs_get_min_freq(domain->cal_id);
+
 		domain->max_usable_freq = arg_cpu_max_c2;
 		domain->max_freq = arg_cpu_max_c2;
-		domain->min_usable_freq = arg_cpu_min_c2;
-		domain->min_freq = arg_cpu_min_c2;
+		domain->min_usable_freq = max(arg_cpu_min_c2, cal_min_freq);
+		domain->min_freq = domain->min_usable_freq;
+		pr_info("CPUFREQ BIG: requested min %lu kHz, CAL floor %u kHz, effective min %u kHz\n",
+			arg_cpu_min_c2, cal_min_freq, domain->min_freq);
 	}
 
 	domain->boot_freq = cal_dfs_get_boot_freq(domain->cal_id);
