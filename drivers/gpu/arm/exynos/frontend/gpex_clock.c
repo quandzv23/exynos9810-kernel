@@ -91,6 +91,18 @@ static int gpex_clock_update_config_data_from_dt(void)
 	int actual_max_clock = 0;
 
 	clk_info.gpu_max_clock = gpexbe_devicetree_get_int(gpu_max_clock);
+	clk_info.gpu_max_clock_limit = gpexbe_clock_get_max_freq();
+	if (clk_info.gpu_max_clock_limit <= 0) {
+		GPU_LOG(MALI_EXYNOS_ERROR, "Invalid GPU CAL maximum frequency %d kHz\n",
+			clk_info.gpu_max_clock_limit);
+		return -EINVAL;
+	}
+	if (clk_info.gpu_max_clock > clk_info.gpu_max_clock_limit) {
+		GPU_LOG(MALI_EXYNOS_WARNING,
+			"Requested GPU maximum %d kHz exceeds CAL limit %d kHz; clamping\n",
+			clk_info.gpu_max_clock, clk_info.gpu_max_clock_limit);
+		clk_info.gpu_max_clock = clk_info.gpu_max_clock_limit;
+	}
 	dt_min_clock = gpexbe_devicetree_get_int(gpu_min_clock);
 	requested_min_clock = dt_min_clock;
 	cal_min_clock = gpexbe_clock_get_min_freq();
@@ -102,8 +114,6 @@ static int gpex_clock_update_config_data_from_dt(void)
 	}
 	clk_info.gpu_min_clock = requested_min_clock;
 	clk_info.boot_clock = gpexbe_clock_get_boot_freq();
-	clk_info.gpu_max_clock_limit = gpexbe_clock_get_max_freq();
-
 	clk_info.table_size = gpexbe_devicetree_get_int(gpu_dvfs_table_size.row);
 	if (clk_info.table_size <= 0 || clk_info.gpu_max_clock <= 0) {
 		GPU_LOG(MALI_EXYNOS_ERROR, "Invalid GPU Device Tree frequency table bounds\n");
