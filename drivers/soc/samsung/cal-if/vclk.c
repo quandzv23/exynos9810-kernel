@@ -778,19 +778,20 @@ static int vclk_get_asv_info(struct vclk *vclk)
 	if (table == NULL)
 		return -EVCLKFAULT;
 
-	if (max_lv >= 0)
-		vclk->max_freq = domain->level_list[max_lv] * 1000;
-	else
+	if (max_lv >= 0) {
+		unsigned int asv_max_freq = domain->level_list[max_lv] * 1000;
+
+		/* Keep the stricter upper bound selected by DVFS ECT. */
+		vclk->max_freq = vclk->max_freq ?
+			min(vclk->max_freq, asv_max_freq) : asv_max_freq;
+	} else if (!vclk->max_freq) {
 		vclk->max_freq = -1;
+	}
 
 	if (min_lv >= 0) {
 		unsigned int asv_min_freq = domain->level_list[min_lv] * 1000;
 
-		/*
-		 * Keep the stricter floor selected from the DVFS ECT domain.
-		 * Do not replace it with a lower ASV-table floor: that could
-		 * expose an OPP that ECT has disabled for this silicon revision.
-		 */
+		/* Keep the stricter lower bound selected by DVFS ECT. */
 		vclk->min_freq = max(vclk->min_freq, asv_min_freq);
 	} else if (!vclk->min_freq) {
 		vclk->min_freq = -1;
