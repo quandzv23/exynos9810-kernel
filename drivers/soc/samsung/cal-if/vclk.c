@@ -805,13 +805,17 @@ static struct ect_voltage_table *get_max_min_freq_lv(struct ect_voltage_domain *
 	return table;
 }
 
-static unsigned int vclk_get_lowest_enabled_rate(struct vclk *vclk)
+static unsigned int vclk_get_lowest_enabled_rate(struct vclk *vclk,
+							    bool *has_enable_flags)
 {
 	struct ect_dvfs_domain *dvfs_domain;
 	void *dvfs_block;
 	unsigned int lowest_rate = 0;
 	bool has_enabled_level = false;
 	int i;
+
+	if (has_enable_flags)
+		*has_enable_flags = false;
 
 	if (!vclk)
 		return 0;
@@ -837,7 +841,14 @@ static unsigned int vclk_get_lowest_enabled_rate(struct vclk *vclk)
 			lowest_rate = rate;
 	}
 
-	/* ECT tables without per-level flags retain their complete OPP list. */
+	if (has_enable_flags)
+		*has_enable_flags = has_enabled_level;
+
+	/*
+	 * Old DVFS ECT revisions can omit per-level flags. Return the lowest
+	 * listed rate for diagnostics, but callers must not lower the floor
+	 * unless the enable bitmap was actually present.
+	 */
 	if (!has_enabled_level) {
 		for (i = 0; i < dvfs_domain->num_of_level; i++) {
 			unsigned int rate = dvfs_domain->list_level[i].level;
@@ -859,6 +870,7 @@ static int vclk_get_asv_info(struct vclk *vclk)
 	int ret = 0;
 	unsigned int lowest_ect_freq;
 	unsigned int previous_min_freq;
+	bool has_ect_enable_flags = false;
 	bool has_minmax_row = false;
 	char buf[32];
 	void *gen_block;
@@ -901,8 +913,30 @@ static int vclk_get_asv_info(struct vclk *vclk)
 
 	/* Apply ASV limits even when GEN MINMAX has a matching row. */
 	table = get_max_min_freq_lv(domain, asv_table_ver, &max_lv, &min_lv);
-	if (table == NULL || !table->level_en)
+	if (table == NULL)
 		return -EVCLKFAULT;
+
+	lowest_ect_freq = vclk_get_lowest_enabled_rate(vclk,
+						       &has_ect_enable_flags);
+	if (!table->level_en) {
+		/*
+		 * Legacy ASV data has no enable mask. Only lower the floor when
+		 * DVFS ECT explicitly marks the lower OPPs as enabled; otherwise
+		 * retain the conservative domain/GEN minimum.
+		 */
+		if (lowest_ect_freq && has_ect_enable_flags) {
+			previous_min_freq = vclk->min_freq;
+			vclk->min_freq = lowest_ect_freq;
+			pr_info("%s: battery min floor ECT=%u kHz ASV-mask=legacy old=%u kHz new=%u kHz MINMAX=%s\n",
+				vclk->name, lowest_ect_freq, previous_min_freq,
+				vclk->min_freq,
+				has_minmax_row ? "matched" : "not-matched");
+		} else {
+			pr_warn("%s: keep conservative min %u kHz; no ASV mask or explicit ECT enable flags\n",
+				vclk->name, vclk->min_freq);
+		}
+		goto set_boot_resume;
+	}
 
 	if (max_lv >= 0) {
 		unsigned int asv_max_freq = domain->level_list[max_lv] * 1000;
@@ -917,13 +951,12 @@ static int vclk_get_asv_info(struct vclk *vclk)
 	if (min_lv >= 0) {
 		unsigned int asv_min_freq = domain->level_list[min_lv] * 1000;
 
-		lowest_ect_freq = vclk_get_lowest_enabled_rate(vclk);
-		if (lowest_ect_freq) {
+		if (lowest_ect_freq && has_ect_enable_flags) {
 			previous_min_freq = vclk->min_freq;
 			/*
 			 * The usable lower bound is the intersection of ECT-enabled
-			 * and ASV-enabled OPPs. A stale/high GEN MINMAX or ECT
-			 * min_frequency must not hide a lower calibrated OPP.
+			 * and ASV-enabled OPPs. Ignore stale scalar floors only when
+			 * both independent enable/range tables provide valid data.
 			 */
 			vclk->min_freq = max(lowest_ect_freq, asv_min_freq);
 			pr_info("%s: battery min floor ECT=%u kHz ASV=%u kHz old=%u kHz new=%u kHz MINMAX=%s\n",
@@ -931,15 +964,15 @@ static int vclk_get_asv_info(struct vclk *vclk)
 				previous_min_freq, vclk->min_freq,
 				has_minmax_row ? "matched" : "not-matched");
 		} else {
-			/* Without a matching ECT table, retain the conservative floor. */
 			vclk->min_freq = max(vclk->min_freq, asv_min_freq);
-			pr_warn("%s: keeping conservative min %u kHz; no valid ECT OPP floor\n",
+			pr_warn("%s: keeping conservative min %u kHz; no explicit ECT enable flags\n",
 				vclk->name, vclk->min_freq);
 		}
 	} else if (!vclk->min_freq) {
 		vclk->min_freq = -1;
 	}
 
+set_boot_resume:
 	/*
 	 * ASV tables from older ECT versions use -1 for these indices.
 	 * Preserve boot/resume frequencies already selected from DVFS ECT.
