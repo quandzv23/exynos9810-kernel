@@ -47,6 +47,8 @@ int gpexbe_clock_get_rate_asv_table(struct freq_volt *fv_array, int level_num)
 {
 	int i;
 	int ret;
+	int enable_count;
+	int level_enabled[48];
 	struct dvfs_rate_volt rate_volt[48];
 
 	if (!fv_array || level_num <= 0 || level_num > ARRAY_SIZE(rate_volt))
@@ -56,9 +58,22 @@ int gpexbe_clock_get_rate_asv_table(struct freq_volt *fv_array, int level_num)
 	if (ret <= 0 || ret != level_num)
 		return ret < 0 ? ret : -EINVAL;
 
+	/*
+	 * Keep CAL/ASV indices intact, but do not expose ECT-disabled GPU OPPs.
+	 * Zeroed rows are ignored by the frontend's CAL/DT table intersection.
+	 */
+	enable_count = cal_dfs_get_rate_enable_table(cal_id, level_enabled);
+	if (enable_count != ret)
+		return enable_count < 0 ? enable_count : -EINVAL;
+
 	for (i = 0; i < ret; i++) {
-		fv_array[i].freq = rate_volt[i].rate;
-		fv_array[i].volt = rate_volt[i].volt;
+		if (level_enabled[i]) {
+			fv_array[i].freq = rate_volt[i].rate;
+			fv_array[i].volt = rate_volt[i].volt;
+		} else {
+			fv_array[i].freq = 0;
+			fv_array[i].volt = 0;
+		}
 	}
 
 	return ret;
