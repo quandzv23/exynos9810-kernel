@@ -50,6 +50,7 @@
 
 int gpex_platform_init(struct device **dev)
 {
+	int ret;
 	/* TODO: check return value */
 	/* TODO: becareful with order */
 	gpexbe_devicetree_init(*dev);
@@ -69,16 +70,22 @@ int gpex_platform_init(struct device **dev)
 	gpexbe_llc_coherency_init(dev);
 
 	gpexbe_pm_init();
-	gpexbe_clock_init();
+	ret = gpexbe_clock_init();
+	if (ret)
+		return ret;
 	gpex_pm_init();
-	gpex_clock_init(dev);
+	ret = gpex_clock_init(dev);
+	if (ret)
+		return ret;
 
 	gpexbe_qos_init();
 	gpexbe_bts_init();
 	gpex_qos_init();
 
 	gpex_ifpo_init();
-	gpex_dvfs_init(dev);
+	ret = gpex_dvfs_init(dev);
+	if (ret)
+		return ret;
 	gpexbe_smc_init();
 	gpex_cmar_sched_init();
 	gpex_tsg_init(dev);

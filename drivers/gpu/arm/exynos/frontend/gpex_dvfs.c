@@ -38,24 +38,54 @@ static struct dvfs_info dvfs;
 static int gpu_dvfs_handler_init(void);
 static int gpu_dvfs_handler_deinit(void);
 
-static void gpex_dvfs_context_init(struct device **dev)
+static int gpex_dvfs_context_init(struct device **dev)
 {
 	int i;
+	int dst;
+	int dt_table_size;
+	int ret = 0;
 	const char *of_string;
 	gpu_dt *dt = gpexbe_devicetree_get_gpu_dt();
-	dvfs.kbdev = container_of(dev, struct kbase_device, dev);
-	dvfs.table_size = dt->gpu_dvfs_table_size.row;
-	dvfs.table = kcalloc(dvfs.table_size, sizeof(*dvfs.table), GFP_KERNEL);
 
-	for (i = 0; i < dvfs.table_size; i++) {
-		dvfs.table[i].clock = dt->gpu_dvfs_table[i].clock;
-		dvfs.table[i].voltage = 0; // get it from gpex_clock
-		dvfs.table[i].min_threshold = dt->gpu_dvfs_table[i].min_threshold;
-		dvfs.table[i].max_threshold = dt->gpu_dvfs_table[i].max_threshold;
-		dvfs.table[i].down_staycount = dt->gpu_dvfs_table[i].down_staycount;
+	if (!dt)
+		return -EINVAL;
+
+	dvfs.kbdev = container_of(dev, struct kbase_device, dev);
+	dt_table_size = dt->gpu_dvfs_table_size.row;
+	if (dt_table_size <= 0 || !dt->gpu_dvfs_table)
+		return -EINVAL;
+
+	dvfs.table = kcalloc(dt_table_size, sizeof(*dvfs.table), GFP_KERNEL);
+	if (!dvfs.table)
+		return -ENOMEM;
+
+	dvfs.table_size = 0;
+	for (i = 0; i < dt_table_size; i++) {
+		if (gpex_clock_get_table_idx(dt->gpu_dvfs_table[i].clock) < 0) {
+			GPU_LOG(MALI_EXYNOS_WARNING,
+				"Skipping GPU governor row without a matched CAL OPP: %d kHz\n",
+				dt->gpu_dvfs_table[i].clock);
+			continue;
+		}
+
+		dst = dvfs.table_size++;
+		dvfs.table[dst].clock = dt->gpu_dvfs_table[i].clock;
+		dvfs.table[dst].voltage = 0; /* Filled by gpex_clock */
+		dvfs.table[dst].min_threshold = dt->gpu_dvfs_table[i].min_threshold;
+		dvfs.table[dst].max_threshold = dt->gpu_dvfs_table[i].max_threshold;
+		dvfs.table[dst].down_staycount = dt->gpu_dvfs_table[i].down_staycount;
+	}
+
+	if (!dvfs.table_size) {
+		ret = -EINVAL;
+		goto err;
 	}
 
 	of_string = gpexbe_devicetree_get_str(governor);
+	if (!of_string) {
+		ret = -EINVAL;
+		goto err;
+	}
 
 	if (!strncmp("interactive", of_string, strlen("interactive"))) {
 		dvfs.governor_type = G3D_DVFS_GOVERNOR_INTERACTIVE;
@@ -77,12 +107,21 @@ static void gpex_dvfs_context_init(struct device **dev)
 		dvfs.governor_type = G3D_DVFS_GOVERNOR_DEFAULT;
 	}
 
-	for (i = 0; i < G3D_MAX_GOVERNOR_NUM; i++) {
+	for (i = 0; i < G3D_MAX_GOVERNOR_NUM; i++)
 		gpu_dvfs_update_start_clk(i, gpex_clock_get_boot_clock());
-	}
 
 	dvfs.gpu_dvfs_config_clock = gpexbe_devicetree_get_int(gpu_dvfs_bl_config_clock);
 	dvfs.polling_speed = gpexbe_devicetree_get_int(gpu_dvfs_polling_time);
+
+	GPU_LOG(MALI_EXYNOS_INFO, "GPU governor uses %d matched CAL/DT OPP levels\n",
+		dvfs.table_size);
+	return 0;
+
+err:
+	kfree(dvfs.table);
+	dvfs.table = NULL;
+	dvfs.table_size = 0;
+	return ret;
 }
 
 static int gpu_dvfs_calculate_env_data(void)
@@ -274,10 +313,14 @@ static void gpu_pm_metrics_term(void)
 
 int gpex_dvfs_init(struct device **dev)
 {
+	int ret;
+
 	spin_lock_init(&dvfs.spinlock);
 	mutex_init(&dvfs.handler_lock);
 
-	gpex_dvfs_context_init(dev);
+	ret = gpex_dvfs_context_init(dev);
+	if (ret)
+		return ret;
 
 	gpu_dvfs_governor_init(&dvfs);
 

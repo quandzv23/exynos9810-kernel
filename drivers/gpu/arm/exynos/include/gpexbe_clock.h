@@ -47,9 +47,10 @@ void gpexbe_clock_term(void);
  *
  * Constructs frequency-voltage table by getting the information from cal-if.
  *
- * Return: 0 on success
+ * Return: 0 on success, negative errno on failure
  */
 int gpexbe_clock_get_rate_asv_table(struct freq_volt *fv_array, int level_num);
+int gpexbe_clock_is_rate_enabled(int level);
 
 /**
  * gpexbe_clock_get_level_num() - get number of gpu clock levels

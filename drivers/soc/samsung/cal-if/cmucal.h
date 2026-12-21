@@ -69,6 +69,7 @@ struct dentry;
  */
 struct vclk_lut {
 	unsigned int	rate;
+	unsigned char	enabled;
 	unsigned int	*params;
 };
 

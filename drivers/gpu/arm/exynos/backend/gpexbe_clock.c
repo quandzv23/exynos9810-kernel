@@ -40,17 +40,29 @@ int gpexbe_clock_get_level_num(void)
 	return cal_dfs_get_lv_num(cal_id);
 }
 
+int gpexbe_clock_is_rate_enabled(int level)
+{
+	if (level < 0)
+		return -EINVAL;
+
+	return cal_dfs_is_rate_enabled(cal_id, level);
+}
+
 int gpexbe_clock_get_rate_asv_table(struct freq_volt *fv_array, int level_num)
 {
 	int i;
-	int ret = 0;
+	int ret;
 	struct dvfs_rate_volt rate_volt[48];
 
-	ret = cal_dfs_get_rate_asv_table(cal_id, rate_volt);
+	if (!fv_array || level_num <= 0 || level_num > 48)
+		return -EINVAL;
 
-	if (!ret) {
-		/* TODO: print error. Also remove this size limit by using dynamic alloc */
-		return ret;
+	ret = cal_dfs_get_rate_asv_table(cal_id, rate_volt);
+	if (ret != level_num) {
+		GPU_LOG(MALI_EXYNOS_ERROR,
+			"CAL returned an incomplete GPU rate/voltage table (%d/%d)\\n",
+			ret, level_num);
+		return -EINVAL;
 	}
 
 	for (i = 0; i < level_num; i++) {
@@ -58,7 +70,7 @@ int gpexbe_clock_get_rate_asv_table(struct freq_volt *fv_array, int level_num)
 		fv_array[i].volt = rate_volt[i].volt;
 	}
 
-	return ret;
+	return 0;
 }
 
 int gpexbe_clock_get_boot_freq(void)

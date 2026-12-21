@@ -110,6 +110,11 @@ int cal_dfs_get_rate_table(unsigned int id, unsigned long *table)
 	return ret;
 }
 
+int cal_dfs_is_rate_enabled(unsigned int id, unsigned int level)
+{
+	return vclk_is_rate_enabled(id, level);
+}
+
 int cal_clk_setrate(unsigned int id, unsigned long rate)
 {
 	int ret = -EINVAL;

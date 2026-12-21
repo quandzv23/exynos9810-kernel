@@ -798,17 +798,20 @@ static __init void init_sysfs(void) { }
 static __init int init_table(struct exynos_cpufreq_domain *domain)
 {
 	unsigned int index;
+	unsigned int lowest_valid_freq = 0;
 	unsigned long *table;
 	unsigned int *volt_table;
 	struct exynos_cpufreq_dm *dm;
 	struct exynos_ufc *ufc;
 	struct device *dev;
+	int rate_count;
+	int voltage_count;
+	int level_enabled;
 	int ret = 0;
 
 	/*
-	 * Initialize frequency and voltage table of domain.
-	 * Allocate temporary table to get DVFS table from CAL.
-	 * Deliver this table to CAL API, then CAL fills the information.
+	 * Keep CAL frequency and voltage rows index-aligned. Disabled ECT levels
+	 * remain invalid entries; never compact one side of the CAL/ASV tables.
 	 */
 	table = kzalloc(sizeof(unsigned long) * domain->table_size, GFP_KERNEL);
 	if (!table)
@@ -820,44 +823,75 @@ static __init int init_table(struct exynos_cpufreq_domain *domain)
 		goto free_table;
 	}
 
-	cal_dfs_get_rate_table(domain->cal_id, table);
-	cal_dfs_get_asv_table(domain->cal_id, volt_table);
+	rate_count = cal_dfs_get_rate_table(domain->cal_id, table);
+	voltage_count = cal_dfs_get_asv_table(domain->cal_id, volt_table);
+	if (rate_count != domain->table_size ||
+	    voltage_count != domain->table_size) {
+		pr_err("CPUFREQ domain%d: incomplete CAL/ASV table (rates=%d volts=%d expected=%u)\n",
+		       domain->id, rate_count, voltage_count, domain->table_size);
+		ret = -EINVAL;
+		goto free_table;
+	}
 
 	for (index = 0; index < domain->table_size; index++) {
-		domain->freq_table[index].driver_data = index;
+		struct cpumask mask;
 
-		if (table[index] > domain->max_freq)
-			domain->freq_table[index].frequency = CPUFREQ_ENTRY_INVALID;
-		else if (table[index] < domain->min_freq)
-			domain->freq_table[index].frequency = CPUFREQ_ENTRY_INVALID;
-		else {
-			struct cpumask mask;
-			domain->freq_table[index].frequency = table[index];
-			/* Add OPP table to first cpu of domain */
-			dev = get_cpu_device(cpumask_first(&domain->cpus));
-			if (!dev)
-				continue;
-			cpumask_and(&mask, &domain->cpus, cpu_online_mask);
-			dev_pm_opp_add(get_cpu_device(cpumask_first(&mask)),
-						   table[index] * 1000, volt_table[index]);
+		domain->freq_table[index].driver_data = index;
+		domain->freq_table[index].frequency = CPUFREQ_ENTRY_INVALID;
+
+		level_enabled = cal_dfs_is_rate_enabled(domain->cal_id, index);
+		if (level_enabled < 0) {
+			pr_err("CPUFREQ domain%d: cannot read ECT enabled state for OPP %u\n",
+			       domain->id, index);
+			ret = level_enabled;
+			goto free_table;
 		}
 
-		/* Initialize table of DVFS manager constraint */
+		if (level_enabled && table[index] && volt_table[index] &&
+		    table[index] <= domain->max_freq &&
+		    table[index] >= domain->min_freq) {
+			domain->freq_table[index].frequency = table[index];
+			if (!lowest_valid_freq || table[index] < lowest_valid_freq)
+				lowest_valid_freq = table[index];
+
+			/* Add the OPP to the first online CPU in this domain. */
+			cpumask_and(&mask, &domain->cpus, cpu_online_mask);
+			dev = get_cpu_device(cpumask_first(&mask));
+			if (dev)
+				dev_pm_opp_add(dev, table[index] * 1000,
+					       volt_table[index]);
+
+			pr_info("CPUFREQ %s OPP: %lu kHz\n",
+				domain->id == 0 ? "LITTLE" : "BIG", table[index]);
+		}
+
+		/* Keep DM and UFC rows at the original CAL index. */
 		list_for_each_entry(dm, &domain->dm_list, list)
-		dm->c.freq_table[index].master_freq = table[index];
+			dm->c.freq_table[index].master_freq = table[index];
 
-		/* Initialize table of UFC */
 		list_for_each_entry(ufc, &domain->ufc_list, list)
-		ufc->info.freq_table[index].master_freq =
-		domain->freq_table[index].frequency;
-
+			ufc->info.freq_table[index].master_freq =
+				domain->freq_table[index].frequency;
 	}
+
+	if (!lowest_valid_freq) {
+		pr_err("CPUFREQ domain%d: no enabled CAL OPP remains inside %u-%u kHz\n",
+		       domain->id, domain->min_freq, domain->max_freq);
+		ret = -EINVAL;
+		goto free_table;
+	}
+
+	/* Publish an actual supported OPP as the CPUFreq minimum. */
+	domain->min_freq = lowest_valid_freq;
+	domain->min_usable_freq = lowest_valid_freq;
+	pr_info("CPUFREQ %s OPP floor: %u kHz\n",
+		domain->id == 0 ? "LITTLE" : "BIG", lowest_valid_freq);
+
 	domain->freq_table[index].driver_data = index;
 	domain->freq_table[index].frequency = CPUFREQ_TABLE_END;
 
+free_table:
 	kfree(volt_table);
-
-	free_table:
 	kfree(table);
 
 	return ret;
