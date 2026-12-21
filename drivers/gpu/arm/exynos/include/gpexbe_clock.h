@@ -70,6 +70,13 @@ int gpexbe_clock_get_level_num(void);
 int gpexbe_clock_get_boot_freq(void);
 
 /**
+ * gpexbe_clock_get_min_freq() - get minimum GPU frequency (CAL)
+ *
+ * Return: minimum frequency declared by the GPU CAL/ECT domain
+ */
+int gpexbe_clock_get_min_freq(void);
+
+/**
  * gpexbe_clock_get_max_freq() - get max gpu frequency (HW)
  *
  * Max GPU HW frequency. This is not affected by SW frequency max locks
