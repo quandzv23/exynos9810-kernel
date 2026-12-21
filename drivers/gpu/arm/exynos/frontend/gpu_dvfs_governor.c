@@ -18,6 +18,8 @@
  * http://www.gnu.org/licenses/gpl-2.0.html.
  */
 
+#include <linux/errno.h>
+
 #include <gpex_dvfs.h>
 #include <gpex_clock.h>
 #include <gpex_pm.h>
