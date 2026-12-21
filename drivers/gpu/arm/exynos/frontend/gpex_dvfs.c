@@ -98,6 +98,12 @@ static int gpex_dvfs_context_init(struct device **dev)
 	}
 
 	of_string = gpexbe_devicetree_get_str(governor);
+	if (!of_string) {
+		kfree(dvfs.table);
+		dvfs.table = NULL;
+		dvfs.table_size = 0;
+		return -EINVAL;
+	}
 
 	if (!strncmp("interactive", of_string, strlen("interactive"))) {
 		dvfs.governor_type = G3D_DVFS_GOVERNOR_INTERACTIVE;
