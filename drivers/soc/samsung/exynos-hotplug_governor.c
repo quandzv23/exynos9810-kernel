@@ -91,7 +91,7 @@ struct {
 	int				cl_busy_ratio;
 	
 	unsigned long			pol_max;
-	unsigned long			user_pol_max;
+	unsigned long			policy_cap_max;
 	unsigned long			qos_max;
 
 	struct hpgov_attrib		attrib;
@@ -192,7 +192,7 @@ static unsigned long get_hpgov_maxfreq(void)
 	 * Hotplug mode must never raise a user- or QoS-imposed frequency cap.
 	 * Keep the user's policy maximum separate from HPGOV's own mode limit.
 	 */
-	max_freq = min(max_freq, READ_ONCE(exynos_hpgov.user_pol_max));
+	max_freq = min(max_freq, READ_ONCE(exynos_hpgov.policy_cap_max));
 	max_freq = min(max_freq, READ_ONCE(exynos_hpgov.qos_max));
 
 	return max_freq;
@@ -203,7 +203,7 @@ static void exynos_hpgov_set_boostable(void)
 	unsigned long quad_freq = exynos_hpgov.maxfreq_table[QUAD];
 
 	if ((exynos_hpgov.qos_max <= quad_freq) ||
-		(exynos_hpgov.user_pol_max <= quad_freq) ||
+		(exynos_hpgov.policy_cap_max <= quad_freq) ||
 		exynos_hpgov.pol_max < quad_freq)
 		exynos_hpgov.boostable = false;
 	else
@@ -237,7 +237,12 @@ static int cpufreq_policy_notifier(struct notifier_block *nb,
 
 	switch (event) {
 	case CPUFREQ_ADJUST:
-		WRITE_ONCE(exynos_hpgov.user_pol_max, policy->user_policy.max);
+		/*
+		 * Capture the incoming policy ceiling before applying HPGOV's
+		 * own mode limit. user_policy.max is updated after this notifier
+		 * returns when userspace writes scaling_max_freq.
+		 */
+		WRITE_ONCE(exynos_hpgov.policy_cap_max, policy->max);
 		max_freq = get_hpgov_maxfreq();
 
 		if (policy->max != max_freq)
@@ -1238,7 +1243,7 @@ static int __init exynos_hpgov_init(void)
 
 	/* set default valuse */
 	exynos_hpgov.pol_max = ULONG_MAX;
-	exynos_hpgov.user_pol_max = ULONG_MAX;
+	exynos_hpgov.policy_cap_max = ULONG_MAX;
 	exynos_hpgov.qos_max = ULONG_MAX;
 	exynos_hpgov.enabled = 0;
 	exynos_hpgov.mode = QUAD;
