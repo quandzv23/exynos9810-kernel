@@ -115,6 +115,8 @@ struct {
 static struct pm_qos_request hpgov_min_pm_qos;
 static struct pm_qos_request hpgov_suspend_pm_qos;
 
+static void exynos_hpgov_control_cpuidle(int req_cpu_min);
+
 static DEFINE_SPINLOCK(hpgov_lock);
 DEFINE_RAW_SPINLOCK(hpgov_load_lock);
 
@@ -205,6 +207,9 @@ static void exynos_hpgov_set_boostable(void)
 		exynos_hpgov.boostable = false;
 	else
 		exynos_hpgov.boostable = true;
+
+	/* Keep CPD state synchronized with a changed policy/QoS ceiling. */
+	exynos_hpgov_control_cpuidle(READ_ONCE(exynos_hpgov.cur_cpu_min));
 }
 
 static int exynos_hpgov_qos_callback(struct notifier_block *nb,
@@ -339,12 +344,17 @@ static void exynos_hpgov_control_cpuidle(int req_cpu_min)
 {
 	bool block = req_cpu_min != NR_CPUS;
 
+	/* Stop/suspend must always restore normal CPD eligibility. */
+	if (!READ_ONCE(exynos_hpgov.enabled) ||
+			READ_ONCE(exynos_hpgov.suspend))
+		block = false;
+
 	/*
-	 * When a low user cap disables frequency boosting, hotplug is being
-	 * used for efficiency. Do not sacrifice cluster power-down in that mode.
+	 * With a low user cap, online-core scaling is used for efficiency.
+	 * Keep cluster power-down available instead of blocking it.
 	 */
 	if (block && exynos_hpgov.decouple_hotplug_from_freq_boost &&
-			!exynos_hpgov.boostable)
+			!READ_ONCE(exynos_hpgov.boostable))
 		block = false;
 
 	block_cpd(block);
@@ -1050,6 +1060,7 @@ static int exynos_hp_gov_pm_suspend_notifier(struct notifier_block *notifier,
 		}
 
 	exynos_hpgov.suspend = true;
+	exynos_hpgov_control_cpuidle(NR_CPUS);
 
 	return NOTIFY_OK;
 }
@@ -1063,6 +1074,7 @@ static int exynos_hp_gov_pm_resume_notifier(struct notifier_block *notifier,
 	exynos_hpgov.suspend = false;
 	pm_qos_update_request(&hpgov_suspend_pm_qos,
 			PM_QOS_CPU_ONLINE_MIN_DEFAULT_VALUE);
+	exynos_hpgov_control_cpuidle(READ_ONCE(exynos_hpgov.cur_cpu_min));
 
 	return NOTIFY_OK;
 }
