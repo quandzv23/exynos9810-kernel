@@ -111,12 +111,13 @@ jobs:
           grep -Fq 'ret = gpex_dvfs_init(dev);' drivers/gpu/arm/exynos/frontend/gpex_platform.c
 
           # HPGOV may change core count under a low cap, but must preserve user/QoS max.
-          grep -Fq 'policy->user_policy.max' drivers/soc/samsung/exynos-hotplug_governor.c
-          grep -Fq 'user_pol_max' drivers/soc/samsung/exynos-hotplug_governor.c
+          grep -Fq 'WRITE_ONCE(exynos_hpgov.policy_cap_max, policy->max);' drivers/soc/samsung/exynos-hotplug_governor.c
+          ! grep -Fq 'policy->user_policy.max' drivers/soc/samsung/exynos-hotplug_governor.c
+          grep -Fq 'policy_cap_max' drivers/soc/samsung/exynos-hotplug_governor.c
           grep -Fq 'decouple-hotplug-from-freq-boost' "$DTS"
-          grep -Fq 'max_freq = min(max_freq, READ_ONCE(exynos_hpgov.user_pol_max));' drivers/soc/samsung/exynos-hotplug_governor.c
+          grep -Fq 'max_freq = min(max_freq, READ_ONCE(exynos_hpgov.policy_cap_max));' drivers/soc/samsung/exynos-hotplug_governor.c
           grep -Fq 'max_freq = min(max_freq, READ_ONCE(exynos_hpgov.qos_max));' drivers/soc/samsung/exynos-hotplug_governor.c
-          grep -Fq 'exynos_hpgov.user_pol_max <= quad_freq' drivers/soc/samsung/exynos-hotplug_governor.c
+          grep -Fq 'exynos_hpgov.policy_cap_max <= quad_freq' drivers/soc/samsung/exynos-hotplug_governor.c
           grep -Fq 'Keep CPD state synchronized with a changed policy/QoS ceiling.' drivers/soc/samsung/exynos-hotplug_governor.c
           grep -Fq 'Stop/suspend must always restore normal CPD eligibility.' drivers/soc/samsung/exynos-hotplug_governor.c
           grep -Fq 'exynos_hpgov_control_cpuidle(NR_CPUS);' drivers/soc/samsung/exynos-hotplug_governor.c
