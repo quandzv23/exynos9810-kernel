@@ -202,12 +202,12 @@ static void exynos_hpgov_set_boostable(void)
 {
 	unsigned long quad_freq = exynos_hpgov.maxfreq_table[QUAD];
 
-	if ((exynos_hpgov.qos_max <= quad_freq) ||
-		(exynos_hpgov.policy_cap_max <= quad_freq) ||
-		exynos_hpgov.pol_max < quad_freq)
-		exynos_hpgov.boostable = false;
+	if ((READ_ONCE(exynos_hpgov.qos_max) <= quad_freq) ||
+		(READ_ONCE(exynos_hpgov.policy_cap_max) <= quad_freq) ||
+		(READ_ONCE(exynos_hpgov.pol_max) < quad_freq))
+		WRITE_ONCE(exynos_hpgov.boostable, false);
 	else
-		exynos_hpgov.boostable = true;
+		WRITE_ONCE(exynos_hpgov.boostable, true);
 
 	/* Keep CPD state synchronized with a changed policy/QoS ceiling. */
 	exynos_hpgov_control_cpuidle(READ_ONCE(exynos_hpgov.cur_cpu_min));
@@ -216,7 +216,7 @@ static void exynos_hpgov_set_boostable(void)
 static int exynos_hpgov_qos_callback(struct notifier_block *nb,
 					unsigned long val, void *v)
 {
-	exynos_hpgov.qos_max = val;
+	WRITE_ONCE(exynos_hpgov.qos_max, val);
 	exynos_hpgov_set_boostable();
 
 	return NOTIFY_OK;
@@ -250,7 +250,7 @@ static int cpufreq_policy_notifier(struct notifier_block *nb,
 		break;
 
 	case CPUFREQ_NOTIFY:
-		exynos_hpgov.pol_max = policy->max;
+		WRITE_ONCE(exynos_hpgov.pol_max, policy->max);
 		exynos_hpgov_set_boostable();
 		break;
 	}
@@ -774,7 +774,7 @@ static unsigned int exynos_hpgov_get_mode(unsigned int cur_mode)
 	if (exynos_hpgov.user_mode)
 		return exynos_hpgov.user_mode;
 
-	if (!exynos_hpgov.boostable &&
+	if (!READ_ONCE(exynos_hpgov.boostable) &&
 			!exynos_hpgov.decouple_hotplug_from_freq_boost)
 		return QUAD;
 
