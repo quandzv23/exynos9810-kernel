@@ -4478,7 +4478,7 @@
 			input_booster,type = <2>;	/* BOOSTER_DEVICE_TOUCH */
 			/* Time table */
 			input_booster,head_time = <130>;
-			input_booster,tail_time = <200>;
+			input_booster,tail_time = <500>;
 
 			/* Frequency table */
 			/* for level	:	Head, Tail */
@@ -4487,12 +4487,12 @@
 
 				resource@1 {
 					resource,label = "cluster1";
-					resource,value = <1066000 650000>;
+					resource,value = <1066000 858000>;
 				};
 
 				resource@2 {
 					resource,label = "cluster0";
-					resource,value = <832000 455000>;
+					resource,value = <832000 832000>;
 		};
 
 				resource@3 {
@@ -4520,8 +4520,8 @@
 			input_booster,label = "multitouch";
 			input_booster,type = <3>;	/* BOOSTER_DEVICE_MULTITOUCH */
 			/* Time table */
-			input_booster,head_time = <200>;
-			input_booster,tail_time = <200>;
+			input_booster,head_time = <1000>;
+			input_booster,tail_time = <500>;
 
 			/* Frequency table */
 			/* for level	:	Head, Tail */
@@ -4530,12 +4530,12 @@
 
 				resource@1 {
 					resource,label = "cluster1";
-					resource,value = <1066000 650000>;
+					resource,value = <1066000 858000>;
 		};
 
 				resource@2 {
 					resource,label = "cluster0";
-					resource,value = <832000 455000>;
+					resource,value = <832000 832000>;
 				};
 
 				resource@3 {
@@ -4788,7 +4788,7 @@
 
 				resource@1 {
 					resource,label = "cluster1";
-					resource,value = <1170000 0>;
+					resource,value = <1469000 0>;
 		};
 
 				resource@2 {
