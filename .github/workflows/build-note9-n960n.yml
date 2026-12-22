@@ -112,6 +112,16 @@ jobs:
           grep -Fq 'ret = gpex_clock_init(dev);' drivers/gpu/arm/exynos/frontend/gpex_platform.c
           grep -Fq 'ret = gpex_dvfs_init(dev);' drivers/gpu/arm/exynos/frontend/gpex_platform.c
 
+          # HPGOV DT parsing must fail safely if its node is absent.
+          grep -Fq 'if (!np)' drivers/soc/samsung/exynos-hotplug_governor.c
+          grep -Fq 'of_node_put(np);' drivers/soc/samsung/exynos-hotplug_governor.c
+
+          # GPU worker backs off while the GPU is power-gated and unwinds allocation failures.
+          grep -Fq 'max_t(unsigned int, dvfs.polling_speed, 100)' drivers/gpu/arm/exynos/frontend/gpex_dvfs.c
+          grep -Fq 'if (!dvfs.dvfs_wq)' drivers/gpu/arm/exynos/frontend/gpex_dvfs.c
+          grep -Fq 'cancel_delayed_work_sync(&dvfs.dvfs_work);' drivers/gpu/arm/exynos/frontend/gpex_dvfs.c
+          grep -Fq 'ret = gpu_pm_metrics_init();' drivers/gpu/arm/exynos/frontend/gpex_dvfs.c
+
           # HPGOV may change core count under a low cap, but must preserve user/QoS max.
           grep -Fq 'WRITE_ONCE(exynos_hpgov.policy_cap_max, policy->max);' drivers/soc/samsung/exynos-hotplug_governor.c
           ! grep -Fq 'policy->user_policy.max' drivers/soc/samsung/exynos-hotplug_governor.c
