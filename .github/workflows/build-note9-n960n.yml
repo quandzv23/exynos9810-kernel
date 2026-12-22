@@ -4,8 +4,10 @@ on:
   push:
     branches:
       - 'duhan-(4.9.337)'
+      - 'work/exynos9810-100mhz-cpu-gpu-opp'
     paths:
       - 'drivers/cpufreq/exynos-acme.c'
+      - 'drivers/soc/samsung/exynos-hotplug_governor.c'
       - 'drivers/soc/samsung/cal-if/vclk.c'
       - 'drivers/soc/samsung/cal-if/cal-if.c'
       - 'drivers/soc/samsung/cal-if/fvmap.c'
