@@ -416,6 +416,11 @@ static void __exynos_hpgov_set_disable(void)
 	if (exynos_hpgov.task)
 		kthread_stop(exynos_hpgov.task);
 
+	/*
+	 * SINGLE/DUAL modes may have blocked CPD. Restore CPD eligibility
+	 * when the governor stops, before returning the online-min QoS.
+	 */
+	exynos_hpgov_control_cpuidle(PM_QOS_CPU_ONLINE_MAX_DEFAULT_VALUE);
 	pm_qos_update_request(&hpgov_min_pm_qos, PM_QOS_CPU_ONLINE_MAX_DEFAULT_VALUE);
 
 	pr_info("HP_GOV: Stop hotplug governor\n");
@@ -427,6 +432,9 @@ static void __exynos_hpgov_set_enable(void)
 	exynos_hpgov.user_mode = DISABLE;
 	exynos_hpgov.req_cpu_min = PM_QOS_CPU_ONLINE_MAX_DEFAULT_VALUE;
 	exynos_hpgov.cur_cpu_min = PM_QOS_CPU_ONLINE_MAX_DEFAULT_VALUE;
+
+	/* Start from QUAD with CPD eligibility restored. */
+	exynos_hpgov_control_cpuidle(PM_QOS_CPU_ONLINE_MAX_DEFAULT_VALUE);
 
 	/* create hp task */
 	exynos_hpgov.task = kthread_create(exynos_hpgov_do_update_governor,
