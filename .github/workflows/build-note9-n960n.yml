@@ -118,6 +118,7 @@ jobs:
           grep -Fq 'max_freq = min(max_freq, READ_ONCE(exynos_hpgov.policy_cap_max));' drivers/soc/samsung/exynos-hotplug_governor.c
           grep -Fq 'max_freq = min(max_freq, READ_ONCE(exynos_hpgov.qos_max));' drivers/soc/samsung/exynos-hotplug_governor.c
           grep -Fq 'exynos_hpgov.policy_cap_max <= quad_freq' drivers/soc/samsung/exynos-hotplug_governor.c
+          grep -Fq 'exynos_hpgov.qos_max = pm_qos_request(PM_QOS_CLUSTER1_FREQ_MAX);' drivers/soc/samsung/exynos-hotplug_governor.c
           grep -Fq 'Keep CPD state synchronized with a changed policy/QoS ceiling.' drivers/soc/samsung/exynos-hotplug_governor.c
           grep -Fq 'Stop/suspend must always restore normal CPD eligibility.' drivers/soc/samsung/exynos-hotplug_governor.c
           grep -Fq 'exynos_hpgov_control_cpuidle(NR_CPUS);' drivers/soc/samsung/exynos-hotplug_governor.c
