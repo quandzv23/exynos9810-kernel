@@ -1100,6 +1100,11 @@ static int __init exynos_hpgov_parse_dt(void)
 	int i, freq, max_freq;
 	struct device_node *np = of_find_node_by_name(NULL, "hotplug_governor");
 
+	if (!np) {
+		pr_err("HP_GOV: missing hotplug_governor Device Tree node\n");
+		return -ENODEV;
+	}
+
 	if (of_property_read_u32(np, "single_change_ms", &exynos_hpgov.single_change_ms))
 		goto exit;
 
@@ -1162,10 +1167,12 @@ static int __init exynos_hpgov_parse_dt(void)
 		pr_info("HP_GOV: mode %d: max_freq = %d\n",
 				i, exynos_hpgov.maxfreq_table[i]);
 
+	of_node_put(np);
 	return 0;
 
 exit:
-	pr_warn("HP_GOV: faield to parse dt!\n");
+	of_node_put(np);
+	pr_warn("HP_GOV: failed to parse dt!\n");
 	return -EINVAL;
 }
 
