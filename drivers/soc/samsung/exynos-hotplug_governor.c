@@ -203,6 +203,7 @@ static void exynos_hpgov_set_boostable(void)
 	unsigned long quad_freq = exynos_hpgov.maxfreq_table[QUAD];
 
 	if ((exynos_hpgov.qos_max <= quad_freq) ||
+		(exynos_hpgov.user_pol_max <= quad_freq) ||
 		exynos_hpgov.pol_max < quad_freq)
 		exynos_hpgov.boostable = false;
 	else
