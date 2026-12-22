@@ -19,7 +19,9 @@
  */
 
 #include <linux/errno.h>
+#include <linux/kernel.h>
 #include <linux/slab.h>
+#include <linux/workqueue.h>
 
 #include <gpex_dvfs.h>
 #include <gpex_utils.h>
