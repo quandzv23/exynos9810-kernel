@@ -91,7 +91,7 @@ struct {
 	int				cl_busy_ratio;
 	
 	unsigned long			pol_max;
-	unsigned long			policy_cap_max;
+	unsigned long			policy_cap_max; /* pre-HPGOV cpufreq policy ceiling */
 	unsigned long			qos_max;
 
 	struct hpgov_attrib		attrib;
