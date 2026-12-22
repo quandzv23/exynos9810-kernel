@@ -116,6 +116,9 @@ jobs:
           grep -Fq 'decouple-hotplug-from-freq-boost' "$DTS"
           grep -Fq 'max_freq = min(max_freq, READ_ONCE(exynos_hpgov.user_pol_max));' drivers/soc/samsung/exynos-hotplug_governor.c
           grep -Fq 'max_freq = min(max_freq, READ_ONCE(exynos_hpgov.qos_max));' drivers/soc/samsung/exynos-hotplug_governor.c
+          grep -Fq 'Keep CPD state synchronized with a changed policy/QoS ceiling.' drivers/soc/samsung/exynos-hotplug_governor.c
+          grep -Fq 'Stop/suspend must always restore normal CPD eligibility.' drivers/soc/samsung/exynos-hotplug_governor.c
+          grep -Fq 'exynos_hpgov_control_cpuidle(NR_CPUS);' drivers/soc/samsung/exynos-hotplug_governor.c
 
           # GPU and CPU policy tables must retain real hardware OPPs only.
           grep -Fq 'gpu_min_clock = <0x186a0>;' "$DTS"
