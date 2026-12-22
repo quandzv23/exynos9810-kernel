@@ -189,8 +189,8 @@ static unsigned long get_hpgov_maxfreq(void)
 		max_freq = exynos_hpgov.maxfreq_table[QUAD];
 
 	/*
-	 * Hotplug mode must never raise a user- or QoS-imposed frequency cap.
-	 * Keep the user's policy maximum separate from HPGOV's own mode limit.
+	 * Keep the incoming policy ceiling and PM QoS ceiling separate from
+	 * HPGOV's mode limit so core-count changes cannot raise either cap.
 	 */
 	max_freq = min(max_freq, READ_ONCE(exynos_hpgov.policy_cap_max));
 	max_freq = min(max_freq, READ_ONCE(exynos_hpgov.qos_max));
@@ -1263,9 +1263,13 @@ static int __init exynos_hpgov_init(void)
 	pm_qos_add_request(&hpgov_suspend_pm_qos, PM_QOS_CPU_ONLINE_MIN,
 					PM_QOS_CPU_ONLINE_MIN_DEFAULT_VALUE);
 
-	/* register cpu frequency control noti */
+	/* Register both cap sources before the first cpufreq policy update. */
 	cpufreq_register_notifier(&exynos_hpgov_policy_nb,
 					CPUFREQ_POLICY_NOTIFIER);
+	pm_qos_add_notifier(PM_QOS_CLUSTER1_FREQ_MAX,
+				&hpgov_pm_qos_max_notifier);
+	exynos_hpgov.qos_max = pm_qos_request(PM_QOS_CLUSTER1_FREQ_MAX);
+	exynos_hpgov_set_boostable();
 
 	__hotcpu_notifier(exynos_hpgov_hp_callback, INT_MAX-1);
 
@@ -1280,10 +1284,6 @@ static int __init exynos_hpgov_init(void)
 	/* register pm notifier */
 	register_pm_notifier(&exynos_hp_gov_suspend_nb);
 	register_pm_notifier(&exynos_hp_gov_resume_nb);
-
-	/* register pm qos notifier */
-	pm_qos_add_notifier(PM_QOS_CLUSTER1_FREQ_MAX,
-				&hpgov_pm_qos_max_notifier);
 
 	schedule_delayed_work_on(0, &hpgov_boot_work,
 			msecs_to_jiffies(DEFAULT_BOOT_ENABLE_MS));
