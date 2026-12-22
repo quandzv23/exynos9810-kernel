@@ -73,6 +73,7 @@ struct {
 	unsigned int			mode;
 	unsigned int			user_mode;
 	unsigned int			boostable;
+	bool				decouple_hotplug_from_freq_boost;
 
 	bool				big_busy;
 	int				skip_lit_enabled;
@@ -90,6 +91,7 @@ struct {
 	int				cl_busy_ratio;
 	
 	unsigned long			pol_max;
+	unsigned long			user_pol_max;
 	unsigned long			qos_max;
 
 	struct hpgov_attrib		attrib;
@@ -184,6 +186,13 @@ static unsigned long get_hpgov_maxfreq(void)
 	else
 		max_freq = exynos_hpgov.maxfreq_table[QUAD];
 
+	/*
+	 * Hotplug mode must never raise a user- or QoS-imposed frequency cap.
+	 * Keep the user's policy maximum separate from HPGOV's own mode limit.
+	 */
+	max_freq = min(max_freq, READ_ONCE(exynos_hpgov.user_pol_max));
+	max_freq = min(max_freq, READ_ONCE(exynos_hpgov.qos_max));
+
 	return max_freq;
 }
 
@@ -222,6 +231,7 @@ static int cpufreq_policy_notifier(struct notifier_block *nb,
 
 	switch (event) {
 	case CPUFREQ_ADJUST:
+		WRITE_ONCE(exynos_hpgov.user_pol_max, policy->user_policy.max);
 		max_freq = get_hpgov_maxfreq();
 
 		if (policy->max != max_freq)
@@ -327,7 +337,17 @@ static int exynos_hpgov_hp_callback(struct notifier_block *nfb,
 extern void block_cpd(bool enable);
 static void exynos_hpgov_control_cpuidle(int req_cpu_min)
 {
-	block_cpd(req_cpu_min != NR_CPUS);
+	bool block = req_cpu_min != NR_CPUS;
+
+	/*
+	 * When a low user cap disables frequency boosting, hotplug is being
+	 * used for efficiency. Do not sacrifice cluster power-down in that mode.
+	 */
+	if (block && exynos_hpgov.decouple_hotplug_from_freq_boost &&
+			!exynos_hpgov.boostable)
+		block = false;
+
+	block_cpd(block);
 }
 
 /**********************************************************************************/
@@ -738,7 +758,8 @@ static unsigned int exynos_hpgov_get_mode(unsigned int cur_mode)
 	if (exynos_hpgov.user_mode)
 		return exynos_hpgov.user_mode;
 
-	if (!exynos_hpgov.boostable)
+	if (!exynos_hpgov.boostable &&
+			!exynos_hpgov.decouple_hotplug_from_freq_boost)
 		return QUAD;
 
 	switch(cur_mode) {
@@ -1096,6 +1117,10 @@ static int __init exynos_hpgov_parse_dt(void)
 
 	if (of_property_read_u32(np, "cal-id", &exynos_hpgov.cal_id))
 		goto exit;
+
+	exynos_hpgov.decouple_hotplug_from_freq_boost =
+		of_property_read_bool(np, "decouple-hotplug-from-freq-boost");
+
 	max_freq = (int)cal_dfs_get_max_freq(exynos_hpgov.cal_id);
 	if (!max_freq)
 		goto exit;
@@ -1200,11 +1225,14 @@ static int __init exynos_hpgov_init(void)
 
 	/* set default valuse */
 	exynos_hpgov.pol_max = ULONG_MAX;
+	exynos_hpgov.user_pol_max = ULONG_MAX;
 	exynos_hpgov.qos_max = ULONG_MAX;
 	exynos_hpgov.enabled = 0;
 	exynos_hpgov.mode = QUAD;
 	exynos_hpgov.user_mode = DISABLE;
 	exynos_hpgov.boostable = true;
+	if (exynos_hpgov.decouple_hotplug_from_freq_boost)
+		pr_info("HP_GOV: decoupling hotplug core count from frequency boost limits\n");
 	exynos_hpgov.req_cpu_min = PM_QOS_CPU_ONLINE_MAX_DEFAULT_VALUE;
 	exynos_hpgov.cur_cpu_min = PM_QOS_CPU_ONLINE_MAX_DEFAULT_VALUE;
 
