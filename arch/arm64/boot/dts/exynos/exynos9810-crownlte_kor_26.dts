@@ -10747,6 +10747,7 @@
 
 	hotplug_governor {
 		compatible = "exynos, hotplug_governor";
+		decouple-hotplug-from-freq-boost;
 		single_change_ms = <0x1e>;
 		dual_change_ms = <0x1e>;
 		quad_change_ms = <0xf>;
