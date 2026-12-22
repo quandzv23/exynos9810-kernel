@@ -192,16 +192,24 @@ static int kbase_platform_dvfs_event(u32 utilisation)
 static void dvfs_callback(struct work_struct *data)
 {
 	unsigned long flags;
+	unsigned int next_polling_speed;
 
 	//KBASE_DEBUG_ASSERT(data != NULL);
 
 	kbase_platform_dvfs_event(0);
 
+	/*
+	 * Avoid waking the GPU DVFS worker at the active polling rate while
+	 * the GPU is power-gated. Keep the configured rate while powered on.
+	 */
+	next_polling_speed = gpex_pm_get_status(false) ?
+		dvfs.polling_speed : max_t(unsigned int, dvfs.polling_speed, 100);
+
 	spin_lock_irqsave(&dvfs.spinlock, flags);
 
 	if (dvfs.timer_active)
 		queue_delayed_work_on(0, dvfs.dvfs_wq, &dvfs.dvfs_work,
-				      msecs_to_jiffies(dvfs.polling_speed));
+				      msecs_to_jiffies(next_polling_speed));
 
 	spin_unlock_irqrestore(&dvfs.spinlock, flags);
 }
@@ -319,18 +327,28 @@ static int gpu_pm_metrics_init(void)
 {
 	INIT_DELAYED_WORK(&dvfs.dvfs_work, dvfs_callback);
 	dvfs.dvfs_wq = create_workqueue("g3d_dvfs");
+	if (!dvfs.dvfs_wq)
+		return -ENOMEM;
 
-	queue_delayed_work_on(0, dvfs.dvfs_wq, &dvfs.dvfs_work,
-			      msecs_to_jiffies(dvfs.polling_speed));
+	if (!queue_delayed_work_on(0, dvfs.dvfs_wq, &dvfs.dvfs_work,
+				   msecs_to_jiffies(dvfs.polling_speed))) {
+		destroy_workqueue(dvfs.dvfs_wq);
+		dvfs.dvfs_wq = NULL;
+		return -EIO;
+	}
 
 	return 0;
 }
 
 static void gpu_pm_metrics_term(void)
 {
-	cancel_delayed_work(&dvfs.dvfs_work);
+	if (!dvfs.dvfs_wq)
+		return;
+
+	cancel_delayed_work_sync(&dvfs.dvfs_work);
 	flush_workqueue(dvfs.dvfs_wq);
 	destroy_workqueue(dvfs.dvfs_wq);
+	dvfs.dvfs_wq = NULL;
 }
 
 int gpex_dvfs_init(struct device **dev)
@@ -354,8 +372,17 @@ int gpex_dvfs_init(struct device **dev)
 
 	gpu_dvfs_handler_init();
 
-	/* dvfs wq start */
-	gpu_pm_metrics_init();
+	/* dvfs workqueue start */
+	ret = gpu_pm_metrics_init();
+	if (ret) {
+		GPU_LOG(MALI_EXYNOS_ERROR,
+			"failed to initialize GPU DVFS workqueue (%d)\n", ret);
+		gpu_dvfs_handler_deinit();
+		kfree(dvfs.table);
+		dvfs.table = NULL;
+		dvfs.table_size = 0;
+		return ret;
+	}
 
 	gpex_dvfs_sysfs_init(&dvfs);
 
