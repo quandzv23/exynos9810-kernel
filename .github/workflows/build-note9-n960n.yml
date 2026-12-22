@@ -110,6 +110,13 @@ jobs:
           grep -Fq 'ret = gpex_clock_init(dev);' drivers/gpu/arm/exynos/frontend/gpex_platform.c
           grep -Fq 'ret = gpex_dvfs_init(dev);' drivers/gpu/arm/exynos/frontend/gpex_platform.c
 
+          # HPGOV may change core count under a low cap, but must preserve user/QoS max.
+          grep -Fq 'policy->user_policy.max' drivers/soc/samsung/exynos-hotplug_governor.c
+          grep -Fq 'user_pol_max' drivers/soc/samsung/exynos-hotplug_governor.c
+          grep -Fq 'decouple-hotplug-from-freq-boost' "$DTS"
+          grep -Fq 'max_freq = min(max_freq, READ_ONCE(exynos_hpgov.user_pol_max));' drivers/soc/samsung/exynos-hotplug_governor.c
+          grep -Fq 'max_freq = min(max_freq, READ_ONCE(exynos_hpgov.qos_max));' drivers/soc/samsung/exynos-hotplug_governor.c
+
           # GPU and CPU policy tables must retain real hardware OPPs only.
           grep -Fq 'gpu_min_clock = <0x186a0>;' "$DTS"
           grep -Fq 'gpu_dvfs_table_size = <0x6 0x7>;' "$DTS"
