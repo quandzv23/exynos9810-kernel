@@ -2786,6 +2786,46 @@ static int decon_ioctl(struct fb_info *info, unsigned int cmd,
 		}
 		break;
 #endif
+#ifdef CONFIG_SUPPORT_DSU
+	case S3CFB_WIN_CONFIG_NODSU: {
+		struct decon_win_config_data_nodsu __user *udata =
+			(struct decon_win_config_data_nodsu __user *)arg;
+
+		DPU_EVENT_LOG(DPU_EVT_WIN_CONFIG, &decon->sd, ktime_set(0, 0));
+		decon_systrace(decon, 'C', "decon_win_config", 1);
+		memset(&win_data, 0, sizeof(struct decon_win_config_data));
+		if (copy_from_user(&win_data, udata,
+				   offsetof(struct decon_win_config_data_nodsu, extra)) ||
+		    copy_from_user(&win_data.extra, &udata->extra,
+				   sizeof(struct decon_win_config_extra))) {
+			decon_err("DECON:ERR:%s:failed to copy nodsu win config data\n", __func__);
+			ret = -EFAULT;
+			break;
+		}
+
+		ret = decon_set_win_config(decon, &win_data);
+		if (ret) {
+			decon_err("DECON:ERR:%s:failed to set win config\n", __func__);
+			break;
+		}
+#if defined(CONFIG_DPU_2_0_RELEASE_FENCES)
+		if (copy_to_user(udata, &win_data,
+				 offsetof(struct decon_win_config_data_nodsu, extra)) ||
+		    copy_to_user(&udata->extra, &win_data.extra,
+				 sizeof(struct decon_win_config_extra))) {
+			ret = -EFAULT;
+			break;
+		}
+#else
+		if (copy_to_user(&udata->retire_fence,
+				 &win_data.retire_fence, sizeof(int))) {
+			ret = -EFAULT;
+			break;
+		}
+#endif
+		break;
+	}
+#endif
 	case S3CFB_GET_HDR_CAPABILITIES:
 		ret = decon_get_hdr_capa(decon, &hdr_capa);
 		if (ret)

@@ -712,6 +712,11 @@ struct sec_ts_data {
 	struct sec_ts_coordinate coord[MAX_SUPPORT_TOUCH_COUNT + MAX_SUPPORT_HOVER_COUNT];
 
 	u8 lowpower_mode;
+	bool aod_enable;
+	bool aot_enable;
+	unsigned long last_singletap_jiffies;
+	int last_singletap_x;
+	int last_singletap_y;
 	s8 pressure_caller_id;
 	u8 brush_mode;
 	u8 touchable_area;

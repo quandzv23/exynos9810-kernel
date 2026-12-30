@@ -50,3 +50,6 @@ CONFIG_IKHEADERS=y
 # Incremental Filesystem
 #
 CONFIG_INCREMENTAL_FS=y
+
+# One UI 8/9 DECON DSU and legacy NODSU ioctl compatibility
+CONFIG_SUPPORT_DSU=y

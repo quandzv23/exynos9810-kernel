@@ -5,6 +5,7 @@ on:
     branches:
       - 'duhan-(4.9.337)'
       - 'work/exynos9810-100mhz-cpu-gpu-opp'
+      - 'work/note9-tulpar-v2-features'
     paths:
       - 'drivers/cpufreq/exynos-acme.c'
       - 'drivers/soc/samsung/exynos-hotplug_governor.c'
@@ -24,6 +25,11 @@ on:
       - 'arch/arm64/boot/dts/exynos/exynos9810-crownlte_kor_26.dts'
       - 'arch/arm64/configs/apollo_defconfig'
       - 'drivers/input/Makefile'
+      - 'drivers/input/touchscreen/sec_ts/y771/sec_ts.c'
+      - 'drivers/input/touchscreen/sec_ts/y771/sec_ts_fn.c'
+      - 'drivers/input/touchscreen/sec_ts/y771/sec_ts.h'
+      - 'drivers/video/fbdev/exynos/dpu_9810/decon.h'
+      - 'drivers/video/fbdev/exynos/dpu_9810/decon_core.c'
       - 'apollo.sh'
       - '.github/workflows/build-note9-n960n.yml'
   workflow_dispatch:
@@ -150,6 +156,14 @@ jobs:
           ! grep -Fq 'CONFIG_SEC_INPUT_BOOSTER=y' arch/arm64/configs/apollo_defconfig
           grep -Fq 'obj-$(CONFIG_SEC_INPUT_BOOSTER)' drivers/input/Makefile
           ! grep -Fq 'obj-$(CONFIG_ARCH_EXYNOS)' drivers/input/Makefile
+          # Duhan V2.0 One UI compatibility: Y771 AOT and DECON NODSU ioctl.
+          grep -Fq 'CONFIG_SUPPORT_DSU=y' arch/arm64/configs/apollo_defconfig
+          grep -Fq 'struct decon_win_config_data_nodsu' drivers/video/fbdev/exynos/dpu_9810/decon.h
+          grep -Fq '#define S3CFB_WIN_CONFIG_NODSU' drivers/video/fbdev/exynos/dpu_9810/decon.h
+          grep -Fq 'case S3CFB_WIN_CONFIG_NODSU:' drivers/video/fbdev/exynos/dpu_9810/decon_core.c
+          grep -Fq '{SEC_CMD("aot_enable", aot_enable),},' drivers/input/touchscreen/sec_ts/y771/sec_ts_fn.c
+          grep -Fq 'bool aot_enable;' drivers/input/touchscreen/sec_ts/y771/sec_ts.h
+          grep -Fq 'last_singletap_jiffies' drivers/input/touchscreen/sec_ts/y771/sec_ts.h
           grep -Fq 'CONFIG_SECURITY_SELINUX=y' arch/arm64/configs/exynos9810_defconfig
           grep -Fq 'CONFIG_DEFAULT_SECURITY_SELINUX=y' arch/arm64/configs/exynos9810_defconfig
           ! grep -Fq 'CONFIG_ALWAYS_PERMISSIVE=y' arch/arm64/configs/apollo_defconfig

@@ -834,6 +834,13 @@ void sec_ts_reinit(struct sec_ts_data *ts)
 			int i, ret;
 			u8 data[10] = {0x02, 0};
 
+			if (ts->aot_enable) {
+				ts->rect_data[0] = ts->plat_data->max_x + 1;
+				ts->rect_data[1] = ts->plat_data->max_y + 1;
+				ts->rect_data[2] = 0;
+				ts->rect_data[3] = 0;
+			}
+
 			for (i = 0; i < 4; i++) {
 				data[i * 2 + 2] = ts->rect_data[i] & 0xFF;
 				data[i * 2 + 3] = (ts->rect_data[i] >> 8) & 0xFF;
@@ -1378,7 +1385,13 @@ static void sec_ts_read_event(struct sec_ts_data *ts)
 				input_info(true, &ts->client->dev, "%s: AOD: %d, %d, %d\n",
 						__func__, ts->scrub_id, ts->scrub_x, ts->scrub_y);
 #endif
-				input_report_key(ts->input_dev, KEY_BLACK_UI_GESTURE, 1);
+				if (ts->aot_enable) {
+					input_report_key(ts->input_dev, KEY_WAKEUP, 1);
+					input_sync(ts->input_dev);
+					input_report_key(ts->input_dev, KEY_WAKEUP, 0);
+				} else {
+					input_report_key(ts->input_dev, KEY_BLACK_UI_GESTURE, 1);
+				}
 				ts->all_aod_tap_count++;
 				break;
 			case SEC_TS_GESTURE_CODE_SINGLE_TAP:
@@ -1394,7 +1407,21 @@ static void sec_ts_read_event(struct sec_ts_data *ts)
 				input_info(true, &ts->client->dev, "%s: SINGLE TAP: %d, %d, %d\n",
 						__func__, ts->scrub_id, ts->scrub_x, ts->scrub_y);
 #endif
-				input_report_key(ts->input_dev, KEY_BLACK_UI_GESTURE, 1);
+				if (ts->aot_enable && ts->last_singletap_jiffies &&
+				    time_before(jiffies, ts->last_singletap_jiffies + msecs_to_jiffies(500)) &&
+				    abs(ts->scrub_x - ts->last_singletap_x) < 250 &&
+				    abs(ts->scrub_y - ts->last_singletap_y) < 250) {
+					ts->last_singletap_jiffies = 0;
+					input_report_key(ts->input_dev, KEY_WAKEUP, 1);
+					input_sync(ts->input_dev);
+					input_report_key(ts->input_dev, KEY_WAKEUP, 0);
+					ts->all_aod_tap_count++;
+				} else {
+					ts->last_singletap_jiffies = jiffies ? jiffies : 1;
+					ts->last_singletap_x = ts->scrub_x;
+					ts->last_singletap_y = ts->scrub_y;
+					input_report_key(ts->input_dev, KEY_BLACK_UI_GESTURE, 1);
+				}
 				break;
 			case SEC_TS_GESTURE_CODE_FORCE:
 #ifndef CONFIG_CUSTOM_FORCETOUCH
@@ -2836,6 +2863,13 @@ static void sec_ts_reset_work(struct work_struct *work)
 		if ((ts->lowpower_mode & SEC_TS_MODE_SPONGE_AOD) && ts->use_sponge) {
 			int i, ret;
 			u8 data[10] = {0x02, 0};
+
+			if (ts->aot_enable) {
+				ts->rect_data[0] = ts->plat_data->max_x + 1;
+				ts->rect_data[1] = ts->plat_data->max_y + 1;
+				ts->rect_data[2] = 0;
+				ts->rect_data[3] = 0;
+			}
 
 			for (i = 0; i < 4; i++) {
 				data[i * 2 + 2] = ts->rect_data[i] & 0xFF;

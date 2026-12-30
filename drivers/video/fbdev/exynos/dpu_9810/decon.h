@@ -649,6 +649,16 @@ struct decon_win_config_data_old {
 	struct decon_win_config config[MAX_DECON_WIN + 1];
 };
 
+#ifdef CONFIG_SUPPORT_DSU
+struct decon_win_config_data_nodsu {
+	int	retire_fence;
+	int	fd_odma;
+	struct decon_win_config config[MAX_DECON_WIN + 1];
+	struct decon_win_config_extra extra;
+};
+#endif
+
+
 struct decon_win_config_data {
 	int	retire_fence;
 	int	fd_odma;
@@ -1658,6 +1668,10 @@ void decon_reg_set_dsu(u32 id, enum decon_dsi_mode dsi_mode, struct decon_param 
 #define S3CFB_DECON_SELF_REFRESH	_IOW('F', 207, __u32)
 #define S3CFB_WIN_CONFIG_OLD		_IOW('F', 209, \
 						struct decon_win_config_data_old)
+#ifdef CONFIG_SUPPORT_DSU
+#define S3CFB_WIN_CONFIG_NODSU		_IOW('F', 209, \
+						struct decon_win_config_data_nodsu)
+#endif
 #define S3CFB_WIN_CONFIG		_IOW('F', 209, \
 						struct decon_win_config_data)
 #define EXYNOS_DISP_INFO		_IOW('F', 260, \
